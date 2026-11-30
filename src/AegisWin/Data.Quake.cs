@@ -159,6 +159,13 @@ public static partial class Data
         string when = TryParseJstTime(head.Time, out var t)
             ? t.ToString("MM/dd HH:mm") : head.Time;
         parts.Add($"{when}発生");
+        // 🕐 発表時刻の併記 (Aegis 系全体統一・段階 2): IssueTime
+        // (= A.A.S の announcedTime) は従来、統合の並び替えにだけ
+        // 使って画面に出していなかった。ハブ側で発生/発表の明示
+        // ペアが必須化されたことに合わせ、詳細にも併記する。
+        // 未設定 (旧形式の材料) では併記しない
+        if (head.IssueTime != default)
+            parts.Add($"発表: {head.IssueTime:MM/dd HH:mm}");
         parts.Add(QuakeIssueLabel(head.IssueType, head.IssueCorrect));
         parts.Add(mag is { } m ? $"M{NumStr(m)}" : "M不明");
         parts.Add(depth switch

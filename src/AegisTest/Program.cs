@@ -144,6 +144,8 @@ try
     Check(merged.Detail.Contains("11/19 06:41発生") && merged.Detail.Contains("確定")
         && merged.Detail.Contains("M4.8") && merged.Detail.Contains("深さ約40km"), "quake detail head");
     Check(merged.Detail.Contains("津波の心配はありません"), "quake detail tsunami none");
+    // 🕐 発表時刻 (段階 2): IssueTime 未設定の材料では併記しない
+    Check(!merged.Detail.Contains("発表:"), "quake detail no announced without issue time");
     Check(merged.Detail.Contains("最大震度観測 高崎市高松町"), "quake detail top point");
     Check(merged.Detail.Contains("高崎市の震度 4（実測／観測点「高崎市高松町」の実測震度 4）"),
         "quake detail takasaki measured");
@@ -183,6 +185,8 @@ try
     var mergedPair = Data.MergeQuakeGroup(new List<Data.QuakeTelegram> { tgPrompt, tgDetail });
     Check(mergedPair.Place == "群馬県南部" && mergedPair.MaxScale == 40
         && mergedPair.Detail.Contains("津波の心配はありません"), "quake merge prefers detail and decided tsunami");
+    // 🕐 発表時刻 (段階 2): 主報 (DetailScale) の IssueTime が併記される
+    Check(mergedPair.Detail.Contains("発表: 11/19 06:42"), "quake detail shows announced time");
     Check(Data.LocationCity(Data.Takasaki) == "高崎市" && Data.LocationCity(Data.Omiya) == "さいたま市",
         "location city fixed");
     Check(Data.LocationCity(new Location("伊勢崎市", 36.3, 139.2, "100000", "南部")) == "伊勢崎市",
@@ -272,6 +276,15 @@ try
     Check(Data.EewTitle(new Data.EewInfo { IsCancel = true }) == "🚨 緊急地震速報（取消）", "eew title cancel");
     Check(Data.EewBaseBody(eew).Contains("第3報") && Data.EewBaseBody(eew).Contains("予想最大震度: 5弱"),
         "eew base body");
+    // 🕐 発表時刻 (段階 2): AnnouncedTime があれば本文に併記される
+    var eewAnnounced = new Data.EewInfo
+    {
+        OriginTime = "2026/11/26 10:00:00", AnnouncedTime = "2026/11/26 10:00:12",
+        HypoName = "群馬県南部", EstMaxScale = 45, IsWarn = true,
+    };
+    Check(Data.EewBaseBody(eewAnnounced).Contains("発表時刻: 2026/11/26 10:00:12"),
+        "eew base body shows announced time");
+    Check(!Data.EewBaseBody(eew).Contains("発表時刻:"), "eew base body no announced time when unset");
     Check(Data.EewActionGuide(new Data.EewInfo { EstMaxScale = 45 }).Contains("身の安全を確保"),
         "eew guide strong");
     Check(Data.EewActionGuide(new Data.EewInfo { EstMaxScale = 40 }) == "やや強い揺れに備えてください。",
@@ -687,6 +700,8 @@ try
             && a2sQuake.Time == "2026/11/19 06:41:00", "a2s quake converted");
         Check(a2sQuake!.Detail.Contains("M4.8") && a2sQuake.Detail.Contains("深さ約40km")
             && a2sQuake.Detail.Contains("群馬県内の最大震度 4"), "a2s quake detail");
+        // 🕐 発表時刻 (段階 2): announcedTime が詳細に併記される
+        Check(a2sQuake.Detail.Contains("発表: 11/19 06:42"), "a2s quake detail shows announced time");
         Check(Data.QuakeCandidates(new List<Quake> { a2sQuake })[0].Id == "quake:2026/11/19 06:41:00:群馬県南部",
             "a2s quake notify id");
         var a2sDepthNull = JsonNode.Parse(a2sQuakeJson)!;
