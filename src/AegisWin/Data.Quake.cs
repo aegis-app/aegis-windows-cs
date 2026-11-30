@@ -168,17 +168,8 @@ public static partial class Data
             { } d => $"深さ約{d}km",
         });
 
-        // 🌊 津波区分のサフィックス
-        string? tsunamiSuffix = tsunamiKind switch
-        {
-            "None" => "津波の心配なし",
-            "NonEffective" => "若干の海面変動の可能性あり",
-            "Watch" => "津波注意報レベル",
-            "Warning" or "MajorWarning" => "津波警報レベル",
-            "Checking" => "津波の有無は確認中",
-            _ => null,
-        };
-        if (tsunamiSuffix is not null) parts.Add(tsunamiSuffix);
+        // 🌊 津波の見通しの表示文 (ラベル表から取る。Bot の正典文言)
+        parts.Add(TsunamiKindLabel(tsunamiKind, head.Foreign));
         if (head.Foreign && !string.IsNullOrEmpty(tsunamiText)) parts.Add(tsunamiText);
 
         // 最大震度観測点 (地域でない観測点を優先し、残りは件数で示す)
@@ -278,14 +269,35 @@ public static partial class Data
         _ => 0,
     };
 
-    /// <summary>津波グレードの表示名</summary>
+    /// <summary>津波グレードの表示名。文言の正は Aegis Bot の表
+    /// (Aegis 系全体統一・段階 1)。Unknown・表に無い値は生の英語を
+    /// 出さず中立な「津波情報」に倒す</summary>
     public static string TsunamiGradeLabel(string? grade) => grade switch
     {
         "MajorWarning" => "大津波警報",
         "Warning" => "津波警報",
         "Watch" => "津波注意報",
-        _ => grade ?? "",
+        "Forecast" => "津波予報",
+        _ => "津波情報",
     };
+
+    /// <summary>津波の見通し (tsunamiKind) の表示文。Bot の文の形と
+    /// 同一。国外イベントの Unknown は「情報が無い」の意味のため
+    /// 「情報なし」へ振り替える。Checking・Unknown・表に無い値は
+    /// 「調査中」</summary>
+    public static string TsunamiKindLabel(string? kind, bool foreign = false)
+    {
+        if (foreign && kind == "Unknown") return "情報なし";
+        return kind switch
+        {
+            "None" => "津波の心配はありません",
+            "NonEffective" => "若干の海面変動が予想されますが、津波被害の心配はありません",
+            "Forecast" => "若干の海面変動の可能性があります",
+            "Advisory" => "津波注意報が発表されています",
+            "Warning" => "津波警報が発表されています",
+            _ => "調査中",
+        };
+    }
 
     /// <summary>津波情報を表示セクションに整形する</summary>
     public static Section BuildTsunamiSection(TsunamiInfo? info)

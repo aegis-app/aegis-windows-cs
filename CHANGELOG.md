@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## Unreleased
+
+### 修正
+- 津波ラベル (tsunamiKind の文言・grade の表示名) を Aegis Bot の正典へ統一した。grade の Forecast が英語のまま表示されていた問題も解消した (Aegis 系全体統一・段階 1)
+
 ## v1.0.0（2026-11-28）
 
 - 旧 aegis-windows-cs (最終 v1.9.1) を統一開発フローに沿って
