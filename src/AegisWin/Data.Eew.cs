@@ -228,6 +228,9 @@ public static partial class Data
             if (countdown.Count > 0)
                 body += "\n" + string.Join("\n", countdown);
         }
+        // 📡 出典行: 汎用種別と同じくイベントごとの出典を末尾に
+        // 付ける (段階 5 追補 G-2)
+        body += "\n" + EewAttributionLine(info.IsWarn);
         return new Section(EewTitle(info), body, level);
     }
 

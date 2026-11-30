@@ -155,6 +155,21 @@ try
         "quake detail pref max");
     Check(merged.Observation.Contains("観測点情報（実測）")
         && merged.Observation.Contains("最大震度観測点: 高崎市高松町 震度4"), "quake observation summary");
+    // 📡 出典行 (段階 5 追補 G-2): 専用種別にもイベントごとの
+    // 出典を付ける。国内は既定表記、国外は経路から機関を名指し
+    Check(merged.Detail.Contains("出典: 気象庁・P2P地震情報｜A.A.S 編集電文"), "quake attribution domestic");
+    Check(Data.QuakeAgencyText(false, new[] { "usgs" }) == "気象庁・P2P地震情報", "attribution domestic ignores sources");
+    Check(Data.QuakeAgencyText(true, Array.Empty<string>()) == "気象庁・P2P地震情報", "attribution foreign without agency falls back to JMA text");
+    Check(Data.QuakeAgencyText(true, new[] { "cwa", "dmdss", "cwa" }) == "台湾中央気象署（CWA）・気象庁", "attribution foreign dedups and adds JMA route");
+    var tgForeign = new Data.QuakeTelegram
+    {
+        Time = "2026/11/19 06:41:00", HypoName = "インドネシア付近", Mag = 6.1, MaxScale = 0,
+        Foreign = true, IssueType = "Foreign", TsunamiKind = "Unknown",
+    };
+    tgForeign.Sources.Add("emsc");
+    tgForeign.Sources.Add("bmkg");
+    Check(Data.MergeQuakeGroup(new List<Data.QuakeTelegram> { tgForeign }).Detail
+        .Contains("出典: EMSC-CSEM・インドネシア気象気候地球物理庁（BMKG）｜A.A.S 編集電文"), "quake attribution foreign agencies");
 
     // 実測なしの地点は推定で埋めない
     var tgNoPoints = new Data.QuakeTelegram
@@ -245,6 +260,11 @@ try
     var tsunamiCancelled = new Data.TsunamiInfo { Cancelled = true, Time = "2026/11/26 10:00:00" };
     Check(Data.BuildTsunamiSection(tsunamiCancelled).Level == "ok"
         && Data.BuildTsunamiSection(tsunamiCancelled).Body.Contains("解除"), "tsunami cancelled section");
+    // 📡 出典行 (段階 5 追補 G-2): イベントがある津波セクション
+    // には出典が付き、発表なしのセクションには付かない
+    Check(tsunamiSec.Body.Contains("出典: 気象庁・P2P地震情報（津波情報）｜A.A.S 編集電文"), "tsunami attribution line");
+    Check(Data.BuildTsunamiSection(tsunamiCancelled).Body.Contains("出典: 気象庁・P2P地震情報（津波情報）｜A.A.S 編集電文"), "tsunami cancelled attribution line");
+    Check(!tsunamiNone.Body.Contains("出典:"), "tsunami none has no attribution");
     var tsunamiMany = new Data.TsunamiInfo();
     for (int i = 0; i < 15; i++)
         tsunamiMany.Areas.Add(new Data.TsunamiArea($"区域{i}", "Watch", null, null, null));
@@ -295,6 +315,11 @@ try
     Check(Data.EewBaseBody(eewAnnounced).Contains("発表時刻: 2026/11/26 10:00:12"),
         "eew base body shows announced time");
     Check(!Data.EewBaseBody(eew).Contains("発表時刻:"), "eew base body no announced time when unset");
+    // 📡 出典行 (段階 5 追補 G-2): EEW セクションにも出典が付く
+    Check(Data.EewSection(eew, eewNow)?.Body.Contains("出典: 気象庁 緊急地震速報（警報）｜A.A.S 編集電文") == true,
+        "eew section attribution line warning");
+    Check(Data.EewAttributionLine(false) == "出典: 気象庁 緊急地震速報（予報）｜A.A.S 編集電文",
+        "eew attribution line forecast");
     Check(Data.EewActionGuide(new Data.EewInfo { EstMaxScale = 45 }).Contains("身の安全を確保"),
         "eew guide strong");
     Check(Data.EewActionGuide(new Data.EewInfo { EstMaxScale = 40 }) == "やや強い揺れに備えてください。",
@@ -742,11 +767,16 @@ try
         a2sForeign["originTime"] = "2026/11/19 06:35:00";
         a2sForeign["time"] = "2026/11/19 06:50:00";
         a2sForeign["tsunamiText"] = "太平洋の広域に津波発生の可能性があります";
+        a2sForeign["sources"] = new JsonArray("usgs", "p2p");
         var a2sForeignQuake = Data.A2sQuakeToQuake(Data.ParseA2sEvent(a2sForeign)!);
         Check(a2sForeignQuake is not null && a2sForeignQuake.Time == "2026/11/19 06:35:00",
             "a2s foreign quake uses originTime");
         Check(a2sForeignQuake!.Detail.Contains("太平洋の広域に津波発生の可能性があります"),
             "a2s foreign quake tsunamiText shown");
+        // 📡 出典行 (段階 5 追補 G-2): A.A.S の sources が変換を
+        // 通って出典行まで届く
+        Check(a2sForeignQuake.Detail.Contains("出典: アメリカ地質調査所（USGS）・気象庁｜A.A.S 編集電文"),
+            "a2s foreign quake attribution from sources");
 
         // EEW の変換
         var a2sEewEv = Data.ParseA2sEvent(JsonNode.Parse(a2sEewJson));

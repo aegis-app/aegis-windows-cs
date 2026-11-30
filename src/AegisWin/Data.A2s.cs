@@ -361,6 +361,19 @@ public static partial class Data
             TopPointIsArea = BoolOf(o, "topPointIsArea") == true,
         };
         if (TryParseJstTime(StrOf(o, "announcedTime"), out var announced)) tg.IssueTime = announced;
+        // 📡 寄与した全経路 (sources)。国外地震の出典行
+        // (Data.Attribution) が実際の提供機関を名指しするために
+        // 保持する。sources が無ければ単一経路 (source) へ倒す
+        if (ArrOf(o, "sources") is { } sources)
+        {
+            foreach (var s in sources)
+            {
+                string? v = StrOf(s);
+                if (!string.IsNullOrEmpty(v)) tg.Sources.Add(v);
+            }
+        }
+        if (tg.Sources.Count == 0 && StrOf(o, "source") is { } single && single.Length > 0)
+            tg.Sources.Add(single);
 
         var pointPrefs = new HashSet<string>();
         if (ArrOf(o, "points") is { } points)
