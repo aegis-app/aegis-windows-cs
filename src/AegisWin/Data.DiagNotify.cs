@@ -167,14 +167,18 @@ public static partial class Data
             $"⚠ 気象警報・注意報（{loc.Name}）", body, 0, grade);
     }
 
-    /// <summary>候補を通知すべきか (種別ごとの条件)</summary>
+    /// <summary>候補を通知すべきか (種別ごとの条件)。汎用種別 (段階 4) は
+    /// 津波と同じく常時通知する: ハブ側で河川・ダムは状態遷移時だけ、
+    /// 有効集合型は発令・解除時だけが配信されるため、届いたイベント
+    /// 自体が通知に値する変化である。全種別とも全体の有効/無効
+    /// (NotifyEnabled)・初回シーディング・再生抑制は共通に効く</summary>
     public static bool ShouldNotify(NotifyCandidate cand, int minQuakeScale, bool includeAdvisory)
         => cand.Kind switch
         {
             "eew" or "tsunami" => true,
             "quake" => cand.MaxScale >= minQuakeScale,
             "warning" => cand.Grade is "special" or "warning" || includeAdvisory,
-            _ => false,
+            _ => IsGenericKind(cand.Kind),
         };
 
     /// <summary>通知済み ID を上限件数に間引く (古いものから捨てる)</summary>
@@ -228,6 +232,12 @@ public static partial class Data
             }
         }
         catch (Exception) { /* 警報ソースの失敗は無視 */ }
+
+        try
+        {
+            result.AddRange(A2sGenericCandidatesSnapshot());
+        }
+        catch (Exception) { /* 汎用種別ソースの失敗は無視 */ }
 
         result.RemoveAll(c => IsA2sReplaySuppressed(c.Id));
         return result;
