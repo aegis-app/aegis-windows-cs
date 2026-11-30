@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### 追加
+- 地震の詳細と EEW 本文に発表時刻を併記するようにした (Aegis 系全体統一・段階 2)
+
 ### 修正
 - 津波ラベル (tsunamiKind の文言・grade の表示名) を Aegis Bot の正典へ統一した。grade の Forecast が英語のまま表示されていた問題も解消した (Aegis 系全体統一・段階 1)
 
