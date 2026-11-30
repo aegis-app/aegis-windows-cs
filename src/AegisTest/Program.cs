@@ -932,6 +932,174 @@ try
         }
 
         // ----------------------------------------
+        // 📢 汎用種別 (段階 4): 10種別の検証・変換・色・時刻・出典
+        // ----------------------------------------
+        const string floodJson = """{"kind":"flood","key":"flood:熊本地方気象台:白川:白川下流","source":"jma-xml","sources":["jma-xml"],"receivedAt":"2026-11-26T01:00:05.000Z","updatedAt":"2026-11-26T01:00:05.000Z","office":"熊本地方気象台 熊本河川国道事務所","river":"白川","rivers":["白川"],"area":"白川下流","category":"氾濫危険情報","categoryCode":"40","severity":4,"cancelled":false,"reportDatetime":"2026-11-26T10:00:00+09:00","time":"2026-11-26T10:00:00+09:00","title":"白川氾濫危険情報","headline":"白川の代継橋水位観測所では、氾濫危険水位に到達しました","text":"今後の洪水予報に注意してください","stations":[{"name":"代継橋","waterLevel":"3.21","condition":"上昇"}]}""";
+        const string sedimentJson = """{"kind":"sediment","key":"sediment:石川県:輪島市","source":"jma-xml","sources":["jma-xml"],"receivedAt":"2026-11-26T01:00:05.000Z","updatedAt":"2026-11-26T01:00:05.000Z","prefName":"石川県","cityName":"輪島市","cityCode":"1720400","reportDatetime":"2026-11-26T10:00:00+09:00","time":"2026-11-26T10:00:00+09:00","headline":"輪島市に土砂災害警戒情報が発表されました","released":false}""";
+        const string tornadoJson = """{"kind":"tornado","key":"tornado:水戸地方気象台:2026-11-26T10:00:00+09:00","source":"jma-xml","sources":["jma-xml"],"receivedAt":"2026-11-26T01:00:05.000Z","updatedAt":"2026-11-26T01:00:05.000Z","office":"水戸地方気象台","areas":["茨城県南部"],"reportDatetime":"2026-11-26T10:00:00+09:00","time":"2026-11-26T10:00:00+09:00","validUntil":"2026-11-26T11:10:00+09:00","headline":"茨城県南部で竜巻などの激しい突風が発生しやすい気象状況になっています","text":"空の様子に注意してください","witnessed":true}""";
+        const string recordRainJson = """{"kind":"record-rain","key":"record-rain:金沢地方気象台:2026-11-26T10:00:00+09:00","source":"jma-xml","sources":["jma-xml"],"receivedAt":"2026-11-26T01:00:05.000Z","updatedAt":"2026-11-26T01:00:05.000Z","office":"金沢地方気象台","areas":["石川県能登"],"station":"珠洲市付近","rainfallMm":110,"rainfallLabel":"約110ミリ","rainfallType":"analysis","reportDatetime":"2026-11-26T10:00:00+09:00","time":"2026-11-26T10:00:00+09:00","headline":"石川県で記録的短時間大雨情報が発表されました","text":"災害の発生につながるおそれがあります"}""";
+        const string linearRainJson = """{"kind":"linear-rain","key":"linear-rain:福岡管区気象台:2026-11-26T10:00:00+09:00","source":"jma-xml","sources":["jma-xml"],"receivedAt":"2026-11-26T01:00:05.000Z","updatedAt":"2026-11-26T01:00:05.000Z","office":"福岡管区気象台","title":"顕著な大雨に関する福岡県気象情報","areas":["福岡県"],"reportDatetime":"2026-11-26T10:00:00+09:00","time":"2026-11-26T10:00:00+09:00","headline":"福岡県では、線状降水帯が発生しています","text":"命に危険が及ぶ災害が起こる可能性が急激に高まっています"}""";
+        const string volcanoJson = """{"kind":"volcano","key":"volcano:桜島:噴火速報:2026-11-26T10:00:00+09:00","source":"jma-xml","sources":["jma-xml"],"receivedAt":"2026-11-26T01:00:05.000Z","updatedAt":"2026-11-26T01:00:05.000Z","volcanoName":"桜島","volcanoCode":"506","lat":31.59,"lon":130.65,"category":"噴火速報","level":null,"levelName":null,"areas":["鹿児島市"],"reportDatetime":"2026-11-26T10:00:00+09:00","time":"2026-11-26T10:00:00+09:00","title":"噴火速報","headline":"桜島で噴火が発生しました","text":"今後の情報に注意してください","plume":null,"eruption":{"time":"2026-11-26T09:58:00+09:00","craterName":"南岳山頂火口"},"ashfall":null}""";
+        const string riverJson = """{"kind":"river","key":"river:level:0860130000000","source":"kawabou","sources":["kawabou"],"receivedAt":"2026-11-26T02:20:05.000Z","updatedAt":"2026-11-26T02:20:05.000Z","metric":"level","stationCode":"0860130000000","stationName":"代継橋","riverName":"白川","systemName":"白川水系","lat":null,"lon":null,"value":3.2,"rain10m":null,"observedAt":"2026/11/26 11:20","time":"2026/11/26 11:20","levelState":"氾濫危険水位超過","stateSeverity":4,"thresholds":{"standby":1.5,"caution":2.0,"refuge":2.5,"danger":3.0,"flood":3.5}}""";
+        const string riverEmptyJson = """{"kind":"river","key":"river:level:0860140000000","source":"kawabou","sources":["kawabou"],"receivedAt":"2026-11-26T02:20:05.000Z","updatedAt":"2026-11-26T02:20:05.000Z","metric":"level","stationCode":"0860140000000","stationName":"子飼橋","riverName":"白川","systemName":"白川水系","lat":null,"lon":null,"value":null,"rain10m":null,"observedAt":"2026/11/26 11:20","time":"2026/11/26 11:20","levelState":"欠測","stateSeverity":-1,"thresholds":{"standby":null,"caution":null,"refuge":null,"danger":null,"flood":null}}""";
+        const string damJson = """{"kind":"dam","key":"dam:0860150000000","source":"kawabou","sources":["kawabou"],"receivedAt":"2026-11-26T02:10:05.000Z","updatedAt":"2026-11-26T02:10:05.000Z","damCode":"0860150000000","name":"立野ダム","riverName":"白川","systemName":"白川水系","lat":null,"lon":null,"storageLevel":152.3,"storageRate":55.5,"inflow":12.0,"outflow":8.5,"discharging":true,"observedAt":"2026/11/26 11:10","time":"2026/11/26 11:10"}""";
+        const string damEmptyJson = """{"kind":"dam","key":"dam:0860160000000","source":"kawabou","sources":["kawabou"],"receivedAt":"2026-11-26T02:10:05.000Z","updatedAt":"2026-11-26T02:10:05.000Z","damCode":"0860160000000","name":"緑川ダム","riverName":"緑川","systemName":"緑川水系","lat":null,"lon":null,"storageLevel":null,"storageRate":null,"inflow":null,"outflow":null,"discharging":false,"observedAt":"2026/11/26 11:10","time":"2026/11/26 11:10"}""";
+        const string heatJson = """{"kind":"heat","key":"heat:430000","source":"wbgt","sources":["wbgt"],"receivedAt":"2026-08-15T00:00:05.000Z","updatedAt":"2026-08-15T00:00:05.000Z","areaCode":"430000","areaName":"熊本県","prefName":"熊本県","level":2,"levelName":"熱中症特別警戒アラート","target1":{"date":"2026/08/15","flag":2},"target2":{"date":"2026/08/16","flag":0},"maxWbgt":33.5,"maxWbgtStation":"熊本","stations":[{"name":"熊本","wbgt":33.5}],"reportDate":"2026/08/15","reportTime":"14:00","reportDatetime":"2026-08-15T14:00:00+09:00","time":"2026-08-15T14:00:00+09:00","released":false}""";
+        string EvacJson(int districts, int? maxLevel, bool official, string status = "issued")
+        {
+            var ds = new List<string>();
+            for (int i = 1; i <= districts; i++)
+                ds.Add($"{{\"name\":\"地区{i}\",\"category\":\"避難指示\",\"level\":4,\"status\":\"issued\",\"issuedAt\":\"2026/11/26 10:00\",\"households\":100,\"people\":200}}");
+            return "{\"kind\":\"evacuation\",\"key\":\"evacuation:12:市原市\",\"source\":\""
+                + (official ? "evac-portal" : "evac-yahoo") + "\",\"sources\":[\""
+                + (official ? "evac-portal" : "evac-yahoo")
+                + "\"],\"receivedAt\":\"2026-11-26T01:00:05.000Z\",\"updatedAt\":\"2026-11-26T01:00:05.000Z\",\"prefCode\":\"12\",\"prefName\":\"千葉県\",\"cityCode\":\"12219\",\"cityName\":\"市原市\",\"status\":\""
+                + status + "\",\"maxLevel\":" + (maxLevel?.ToString() ?? "null")
+                + ",\"headline\":\"令和8年台風第25号\",\"announcedAt\":\"2026/11/26 10:00\",\"time\":\"2026/11/26 10:00\",\"districts\":["
+                + string.Join(",", ds)
+                + "],\"totalHouseholds\":1200,\"totalPeople\":2400,\"official\":"
+                + (official ? "true" : "false") + ",\"sourceUrl\":\"https://example.test/evac\"}";
+        }
+        var genericJsons = new Dictionary<string, string>
+        {
+            ["flood"] = floodJson, ["sediment"] = sedimentJson, ["tornado"] = tornadoJson,
+            ["record-rain"] = recordRainJson, ["linear-rain"] = linearRainJson,
+            ["volcano"] = volcanoJson, ["river"] = riverJson, ["dam"] = damJson,
+            ["heat"] = heatJson, ["evacuation"] = EvacJson(3, 4, true),
+        };
+
+        // 検証: 10種別すべてが受理され、必須欠落は落ちる
+        foreach (var (kind, json) in genericJsons)
+        {
+            var parsed = Data.ParseA2sEvent(JsonNode.Parse(json));
+            Check(parsed is not null && parsed.Kind == kind, $"generic parse {kind}");
+            Check(Data.A2sKindLabel(kind).Length > 0 && Data.IsGenericKind(kind), $"generic kind table {kind}");
+        }
+        Check(Data.ParseA2sEvent(JsonNode.Parse("""{"kind":"flood","key":"k","office":"x"}""")) is null,
+            "generic parse flood missing fields rejected");
+        Check(Data.ParseA2sEvent(JsonNode.Parse("""{"kind":"river","key":"k","stationCode":"1","stationName":"x","levelState":"平常","stateSeverity":0}""")) is null,
+            "generic parse river missing observedAt rejected");
+        Check(Data.A2sEventKinds.Count == 15 && Data.A2sEventKinds.Distinct().Count() == 15,
+            "generic kind canon has 15 kinds");
+
+        // 変換: タイトル・色・時刻ラベル・出典
+        var floodG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(floodJson))!)!;
+        Check(floodG.Title == "白川氾濫危険情報" && floodG.ColorHex == "#d32f2f" && floodG.Level == "danger",
+            "generic flood title and severity color");
+        Check(floodG.TimeText.StartsWith("発表時刻:") && !floodG.TimeText.Contains("発生"),
+            "generic flood time is announced not origin");
+        Check(floodG.Lines.Exists(l => l.Contains("代継橋") && l.Contains("水位 3.21m")),
+            "generic flood station line");
+        Check(Data.FloodColorHex(5, false) == "#8e24aa" && Data.FloodColorHex(0, false) == "#43a047"
+            && Data.FloodColorHex(4, true) == "#43a047", "generic flood color ladder");
+        var sedimentG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(sedimentJson))!)!;
+        Check(sedimentG.Title == "土砂災害警戒情報 石川県 輪島市" && sedimentG.ColorHex == "#d32f2f",
+            "generic sediment title and color");
+        var tornadoG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(tornadoJson))!)!;
+        Check(tornadoG.Title == "竜巻注意情報（目撃情報あり）" && tornadoG.ColorHex == "#e64a19",
+            "generic tornado witnessed title and color");
+        var rrG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(recordRainJson))!)!;
+        Check(rrG.Meta.Contains("約110ミリ（解析雨量）") && rrG.Meta.Contains("地点: 珠洲市付近"),
+            "generic record-rain rainfall type label");
+        var lrG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(linearRainJson))!)!;
+        Check(lrG.Title == "顕著な大雨に関する福岡県気象情報" && lrG.ColorHex == "#5e35b1",
+            "generic linear-rain title and color");
+        var volcanoG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(volcanoJson))!)!;
+        Check(volcanoG.Title == "桜島 噴火速報" && volcanoG.ColorHex == "#d32f2f",
+            "generic volcano eruption flash color");
+        Check(Data.VolcanoColorHex("噴火警報・予報", 3) == "#ef6c00"
+            && Data.VolcanoColorHex("解説情報", null) == "#607d8b", "generic volcano color ladder");
+        var riverG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(riverJson))!)!;
+        Check(riverG.Title == "白川 代継橋（氾濫危険水位超過）" && riverG.ColorHex == "#d32f2f",
+            "generic river title and state color");
+        Check(riverG.TimeText == "観測時刻: 2026/11/26 11:20" && riverG.Meta.Contains("現在水位: 3.2m")
+            && riverG.Lines.Exists(l => l.Contains("基準水位:") && l.Contains("氾濫危険 3m")),
+            "generic river observed time and thresholds");
+        Check(riverG.SourceText.Contains("国土交通省 川の防災情報"), "generic river source");
+        // 河川・ダムの空・欠測は落とさず「欠測」で変換できる
+        var riverEmptyG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(riverEmptyJson))!)!;
+        Check(riverEmptyG.Meta.Contains("現在水位: 欠測") && !riverEmptyG.Lines.Exists(l => l.Contains("基準水位")),
+            "generic river missing values handled");
+        var damG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(damJson))!)!;
+        Check(damG.Title == "立野ダム（白川） 放流中" && damG.ColorHex == "#ef6c00"
+            && damG.TimeText.StartsWith("観測時刻:") && damG.Meta.Contains("貯水率: 55.5%"),
+            "generic dam discharging, observed time, storage rate");
+        var damEmptyG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(damEmptyJson))!)!;
+        Check(damEmptyG.Meta.Contains("貯水率: 欠測") && damEmptyG.Meta.Contains("全放流量: 欠測"),
+            "generic dam missing values handled");
+        var heatG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(heatJson))!)!;
+        Check(heatG.Title == "熱中症特別警戒アラート 熊本県" && heatG.ColorHex == "#d32f2f"
+            && heatG.Meta.Contains("日最高WBGT: 33.5（熊本）") && heatG.TimeText.StartsWith("発表時刻:"),
+            "generic heat title color wbgt announced time");
+        // 避難情報: レベル色・地区上限・公式/非公式の出典区別
+        var evacG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(EvacJson(12, 4, true)))!)!;
+        Check(evacG.ColorHex == "#8e24aa" && evacG.Meta.Contains("レベル4 避難指示"),
+            "generic evacuation level 4 color and label");
+        Check(evacG.Lines.Exists(l => l.Contains("対象地区（12地区）") && l.Contains("ほか2地区")),
+            "generic evacuation districts capped at 10 plus rest");
+        Check(evacG.SourceText.Contains("千葉県防災ポータル") && !evacG.Lines.Exists(l => l.Contains("非公式")),
+            "generic evacuation official source label");
+        var evacYahooG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(EvacJson(1, 3, false)))!)!;
+        Check(evacYahooG.ColorHex == "#d32f2f" && evacYahooG.SourceText.Contains("Yahoo!天気・災害")
+            && evacYahooG.Lines.Exists(l => l.Contains("非公式ソース")),
+            "generic evacuation non-official distinguished");
+        Check(Data.EvacuationColorHex("issued", 5) == "#212121"
+            && Data.EvacuationColorHex("issued", null) == "#ef6c00"
+            && Data.EvacuationColorHex("lifted", 4) == "#78909c", "generic evacuation color canon");
+        var evacLiftedG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(EvacJson(0, null, true, "lifted")))!)!;
+        Check(evacLiftedG.Title.StartsWith("避難情報 解除") && evacLiftedG.Level == "ok",
+            "generic evacuation lifted title and level");
+        Check(Data.A2sGenericEvent(a2sQuakeEv!) is null && Data.A2sGenericSection(a2sQuakeEv!) is null,
+            "generic converter ignores dedicated kinds");
+
+        // 無言で落とさない: 全15種別を流して保持・表示・通知まで通す
+        Data.ClearA2sState();
+        var allJson = "{\"events\":[" + string.Join(",", new[]
+        {
+            a2sQuakeJson, a2sEewJson, a2sTsunamiJson,
+            WarnJson("100010", "南部", "{\"code\":\"14\",\"name\":\"雷注意報\",\"status\":\"発表\",\"severity\":2}"),
+            TcJson("\"・台風第21号\""),
+            floodJson, sedimentJson, tornadoJson, recordRainJson, linearRainJson,
+            volcanoJson, riverJson, damJson, heatJson, EvacJson(3, 4, true),
+        }) + "]}";
+        var allEvents = Data.ParseA2sEvents(JsonNode.Parse(allJson));
+        Check(allEvents.Count == 15
+            && Data.A2sEventKinds.All(k => allEvents.Exists(e => e.Kind == k)),
+            "generic pipeline parses all 15 kinds");
+        Check(allEvents.All(e => Data.NoteA2sEvent(e, replay: false) == Data.A2sAcceptResult.New),
+            "generic pipeline stores all 15 kinds");
+        Check(Data.A2sGenericSectionsSnapshot().Count == 10,
+            "generic pipeline renders all 10 generic kinds");
+        var genericCands = Data.A2sGenericCandidatesSnapshot();
+        Check(genericCands.Count == 10
+            && genericCands.All(c => Data.ShouldNotify(c, 30, false)),
+            "generic pipeline notifies all 10 generic kinds");
+        Check(genericCands.All(c => c.Id.StartsWith($"generic:{c.Kind}:")),
+            "generic candidate ids are kind-scoped");
+        // 解除は保持から外れる (土砂・避難)
+        var sedimentRel = JsonNode.Parse(sedimentJson)!;
+        sedimentRel["released"] = true;
+        sedimentRel["updatedAt"] = "2026-11-26T02:00:05.000Z";
+        Check(Data.NoteA2sEvent(Data.ParseA2sEvent(sedimentRel)!, replay: false) == Data.A2sAcceptResult.Updated
+            && Data.A2sGenericSectionsSnapshot().Count == 9,
+            "generic sediment released removed from store");
+        var evacLifted = JsonNode.Parse(EvacJson(3, 4, true, "lifted"))!;
+        evacLifted["updatedAt"] = "2026-11-26T02:00:05.000Z";
+        Check(Data.NoteA2sEvent(Data.ParseA2sEvent(evacLifted)!, replay: false) == Data.A2sAcceptResult.Updated
+            && Data.A2sGenericSectionsSnapshot().Count == 8,
+            "generic evacuation lifted removed from store");
+        // 再生 (初期同期) 由来の汎用候補も抑制される
+        Data.ClearA2sState();
+        var floodEv = Data.ParseA2sEvent(JsonNode.Parse(floodJson))!;
+        Check(Data.NoteA2sEvent(floodEv, replay: true) == Data.A2sAcceptResult.New
+            && Data.IsA2sReplaySuppressed(Data.A2sGenericCandidate(floodEv)!.Id),
+            "generic replay candidate suppressed");
+        Check(A2sStreamClient.ParseFrameEvent(new A2sSseFrame("flood", floodJson))?.Kind == "flood"
+            && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("evacuation", EvacJson(1, 4, true)))?.Kind == "evacuation",
+            "generic sse frames accepted");
+        Data.ClearA2sState();
+
+        // ----------------------------------------
         // 📶 SSE: フレーム解析とストリームクライアント
         // ----------------------------------------
         var a2sParser = new A2sSseParser();
