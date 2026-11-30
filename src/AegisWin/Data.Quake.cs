@@ -74,6 +74,8 @@ public static partial class Data
         public string? TsunamiText { get; set; }
         public string? TopPoint { get; set; }
         public bool TopPointIsArea { get; set; }
+        /// <summary>寄与した全経路 (出典行の機関名の材料。段階 5 追補 G-2)</summary>
+        public List<string> Sources { get; } = new();
         public List<QuakePoint> Points { get; } = new();
         public List<(string Pref, int Scale)> PrefScales { get; } = new();
     }
@@ -142,8 +144,10 @@ public static partial class Data
         foreach (var p in points)
             prefMax[p.Pref] = Math.Max(prefMax.GetValueOrDefault(p.Pref), p.Scale);
 
+        // 📡 出典は統合された全電文の経路の和集合から決める
+        var sources = ordered.SelectMany(t => t.Sources).Distinct().ToList();
         string detail = BuildQuakeDetail(head, hypo, mag, depth, maxScale,
-            tsunami.TsunamiKind, tsunami.TsunamiText, points, prefMax);
+            tsunami.TsunamiKind, tsunami.TsunamiText, points, prefMax, sources);
         string observation = BuildObservationSummary(points, maxScale);
         return new Quake(hypo, detail, SeverityOf(maxScale, mag), maxScale,
             coord?.Lat ?? 0, coord?.Lon ?? 0, head.Time, observation);
@@ -151,7 +155,7 @@ public static partial class Data
 
     private static string BuildQuakeDetail(QuakeTelegram head, string hypo, double? mag, int? depth,
         int maxScale, string? tsunamiKind, string? tsunamiText,
-        List<QuakePoint> points, Dictionary<string, int> prefMax)
+        List<QuakePoint> points, Dictionary<string, int> prefMax, List<string> sources)
     {
         var parts = new List<string>();
 
@@ -201,7 +205,10 @@ public static partial class Data
                 parts.Add($"{prefName}内の最大震度 {ScaleToStr(ps)}");
         }
 
-        return string.Join(" / ", parts);
+        // 📡 出典行: 汎用種別と同じくイベントごとの出典を末尾に
+        // 付ける (段階 5 追補 G-2)。国外地震は経路から実際の
+        // 提供機関を名指しする (Data.Attribution)
+        return string.Join(" / ", parts) + "\n" + QuakeAttributionLine(head.Foreign, sources);
     }
 
     /// <summary>地点に対応する市区町村名。固定地点は決め打ちし、追加地点は
@@ -314,7 +321,8 @@ public static partial class Data
             return new Section(title, "現在、津波警報・注意報は発表されていません。", "ok");
         if (info.Cancelled)
             return new Section(title,
-                "津波警報・注意報はすべて解除されました。" + AnnouncedSuffix(info.Time), "ok");
+                "津波警報・注意報はすべて解除されました。" + AnnouncedSuffix(info.Time)
+                + "\n" + TsunamiAttributionLine, "ok");
         if (info.Areas.Count == 0)
             return new Section(title, "現在、津波警報・注意報は発表されていません。", "ok");
 
@@ -351,7 +359,10 @@ public static partial class Data
         int rest = info.Areas.Count - shown;
         if (rest > 0) lines.Add($"ほか{rest}区域");
 
-        return new Section(title, string.Join("\n", lines) + AnnouncedSuffix(info.Time), level);
+        // 📡 出典行: 汎用種別と同じくイベントごとの出典を末尾に
+        // 付ける (段階 5 追補 G-2)。発表なしのセクションには付けない
+        return new Section(title, string.Join("\n", lines) + AnnouncedSuffix(info.Time)
+            + "\n" + TsunamiAttributionLine, level);
     }
 
     private static string FormatTsunamiArea(TsunamiArea area)
