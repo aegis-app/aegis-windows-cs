@@ -319,12 +319,19 @@ public static partial class Data
             return new Section(title, "現在、津波警報・注意報は発表されていません。", "ok");
 
         int topRank = info.Areas.Max(a => TsunamiGradeRank(a.Grade));
-        string level = topRank >= 2 ? "danger" : "warn";
+        string level = topRank >= 2 ? "danger" : topRank == 1 ? "warn" : "info";
         var lines = new List<string>();
         if (topRank >= 2)
             lines.Add("🔴 津波警報が発表されています。今すぐ高台や避難ビルなど安全な場所へ避難してください。");
-        else
+        else if (topRank == 1)
             lines.Add("🟠 津波注意報が発表されています。海から上がって、岸から離れてください。");
+        // 📝 予報のみ (rank 0) のときは注意報の行動喚起を出さない
+        // (Aegis Bot の Embed は予報級では喚起文を出さず「津波情報」
+        // として扱う。従来は rank < 2 一律で注意報の文を出しており、
+        // 予報のみの電文でも注意報が発表されたかのように読めた。
+        // 全体統一・段階 5 で Bot に合わせて是正)
+        else
+            lines.Add("🔵 津波予報が発表されています。若干の海面変動の可能性があります。");
 
         // グレード別にまとめ、優先順位の高い順に並べる
         int shown = 0;
