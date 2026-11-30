@@ -71,3 +71,7 @@ EEW 発表時はカウントダウン付きのピン留めカードが全タブ�
 - [DESIGN.md](DESIGN.md) — 旧→新の対応表と判断記録
 - [CHANGELOG.md](CHANGELOG.md) — 変更履歴
 - [CONTRIBUTING.md](CONTRIBUTING.md) — 開発フロー (統一開発フロー準拠)
+- [README.ja.md](README.ja.md) — 日本語版 README (本書のミラー)
+- [SECURITY.md](SECURITY.md) — 脆弱性の報告方法
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — 行動規範
+- [LICENSE](LICENSE) — MIT License
