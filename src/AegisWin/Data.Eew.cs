@@ -98,6 +98,9 @@ public static partial class Data
 
         lines.Add($"震源: {info.HypoName}");
         if (!string.IsNullOrEmpty(info.OriginTime)) lines.Add($"発生時刻: {info.OriginTime}");
+        // 🕐 発表時刻も併記する (Aegis 系全体統一・段階 2)。従来は
+        // 保持するだけで表示していなかった
+        if (!string.IsNullOrEmpty(info.AnnouncedTime)) lines.Add($"発表時刻: {info.AnnouncedTime}");
         string est = $"予想最大震度: {(info.EstMaxScale > 0 ? ScaleToStr(info.EstMaxScale) : "不明")}";
         if (info.Mag > 0) est += $" / M{NumStr(info.Mag)}";
         if (info.Depth >= 0) est += info.Depth == 0 ? " / 深さごく浅い" : $" / 深さ約{info.Depth}km";

@@ -299,9 +299,10 @@ public static partial class Data
         bool foreign = BoolOf(o, "foreign") == true;
         var tg = new QuakeTelegram
         {
-            // 国外地震は発生時刻 (originTime) を正とし、国内は発表の time を使う
-            Time = foreign ? (StrOf(o, "originTime") ?? StrOf(o, "time") ?? "")
-                           : (StrOf(o, "time") ?? ""),
+            // 発生時刻は A.A.S の明示フィールド originTime を正と
+            // する (段階 2 で国内・国外とも常時付くようになった)。
+            // 旧ハブ (国内は originTime が無い) では time へ倒す
+            Time = StrOf(o, "originTime") ?? StrOf(o, "time") ?? "",
             HypoName = StrOf(o, "hypocenter") ?? "",
             Mag = NumOf(o, "magnitude") is { } m && m >= 0 ? m : null,
             DepthKm = NumOf(o, "depthKm") is { } d && d >= 0 ? (int)d : null,
@@ -355,7 +356,9 @@ public static partial class Data
         var info = new EewInfo
         {
             OriginTime = StrOf(o, "originTime") ?? "",
-            AnnouncedTime = StrOf(o, "time") ?? "",
+            // 発表時刻は明示フィールド announcedTime を正とし、
+            // 旧ハブでは time (= 発表時刻) へ倒す
+            AnnouncedTime = StrOf(o, "announcedTime") ?? StrOf(o, "time") ?? "",
             HypoName = StrOf(o, "hypocenter") ?? "",
             EstMaxScale = IntOf(o, "estScale") ?? 0,
             Mag = NumOf(o, "estMagnitude") ?? 0,
