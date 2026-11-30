@@ -126,7 +126,7 @@ public sealed class A2sStreamClient
     /// 壊れた JSON は null を返す</summary>
     public static Data.A2sEvent? ParseFrameEvent(A2sSseFrame frame)
     {
-        if (frame.Type is not ("quake" or "eew" or "tsunami" or "warning" or "typhoon"))
+        if (!Data.IsA2sKind(frame.Type))
             return null;
         return Data.ParseA2sEvent(Data.ParseJson(frame.Data));
     }

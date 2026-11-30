@@ -64,6 +64,32 @@ public static partial class Data
             "warning" => StrOf(obj, "officeCode") is not null && StrOf(obj, "areaCode") is not null
                 && ArrOf(obj, "warnings") is not null,
             "typhoon" => ArrOf(obj, "lines") is not null,
+            // 📢 汎用種別 (段階 4): ハブ types.ts の必須項目だけを確認し、
+            // 任意項目 (地区・観測所・地点別値など) の欠落では落とさない
+            "flood" => StrOf(obj, "office") is not null && StrOf(obj, "river") is not null
+                && StrOf(obj, "reportDatetime") is not null
+                && NumOf(obj, "severity") is not null && BoolOf(obj, "cancelled") is not null,
+            "sediment" => StrOf(obj, "prefName") is not null && StrOf(obj, "cityName") is not null
+                && StrOf(obj, "reportDatetime") is not null && BoolOf(obj, "released") is not null,
+            "tornado" => StrOf(obj, "office") is not null && StrOf(obj, "reportDatetime") is not null
+                && ArrOf(obj, "areas") is not null && BoolOf(obj, "witnessed") is not null,
+            "record-rain" => StrOf(obj, "office") is not null
+                && StrOf(obj, "reportDatetime") is not null && ArrOf(obj, "areas") is not null,
+            "linear-rain" => StrOf(obj, "office") is not null && StrOf(obj, "title") is not null
+                && StrOf(obj, "reportDatetime") is not null,
+            "volcano" => StrOf(obj, "volcanoName") is not null && StrOf(obj, "category") is not null
+                && StrOf(obj, "reportDatetime") is not null,
+            "river" => StrOf(obj, "stationCode") is not null && StrOf(obj, "stationName") is not null
+                && StrOf(obj, "observedAt") is not null && StrOf(obj, "levelState") is not null
+                && NumOf(obj, "stateSeverity") is not null,
+            "dam" => StrOf(obj, "damCode") is not null && StrOf(obj, "name") is not null
+                && StrOf(obj, "observedAt") is not null && BoolOf(obj, "discharging") is not null,
+            "heat" => StrOf(obj, "areaCode") is not null && StrOf(obj, "areaName") is not null
+                && StrOf(obj, "reportDatetime") is not null
+                && NumOf(obj, "level") is not null && BoolOf(obj, "released") is not null,
+            "evacuation" => StrOf(obj, "prefName") is not null && StrOf(obj, "cityName") is not null
+                && StrOf(obj, "status") is not null
+                && ArrOf(obj, "districts") is not null && BoolOf(obj, "official") is not null,
             _ => false,
         };
         if (!ok) return null;
@@ -149,6 +175,10 @@ public static partial class Data
                         if (WarningCandidate(loc, winfo) is { } wc) ids.Add(wc.Id);
                     }
                     break;
+                default:
+                    if (IsGenericKind(ev.Kind) && A2sGenericCandidate(ev) is { } gc)
+                        ids.Add(gc.Id);
+                    break;
             }
         }
         catch (Exception) { /* 抑制登録の失敗は取り込み自体を止めない */ }
@@ -171,7 +201,12 @@ public static partial class Data
     {
         if (!A2sConfigured) return A2sAcceptResult.Duplicate;
 
-        bool released = ev.Kind == "warning" && BoolOf(ev.Raw, "released") == true;
+        // 📌 有効集合型の解除は保持から外す (警報・土砂・熱中症の
+        // released、避難情報の status: "lifted")。ハブ側の保持にも
+        // 解除イベント自体は残らない (配信専用) ため、同じ扱いに揃える
+        bool released = (ev.Kind is "warning" or "sediment" or "heat"
+                && BoolOf(ev.Raw, "released") == true)
+            || (ev.Kind == "evacuation" && StrOf(ev.Raw, "status") == "lifted");
         A2sAcceptResult result;
         lock (A2sLock)
         {
@@ -205,6 +240,14 @@ public static partial class Data
     {
         lock (A2sLock)
             return A2sStore.Values.Where(e => e.Kind == kind).ToList();
+    }
+
+    /// <summary>条件に合う種別の保持イベント (新しい順)</summary>
+    public static List<A2sEvent> A2sSnapshotOfKinds(Func<string, bool> predicate)
+    {
+        lock (A2sLock)
+            return A2sStore.Values.Where(e => predicate(e.Kind))
+                .OrderByDescending(e => e.UpdatedAt, StringComparer.Ordinal).ToList();
     }
 
     // ----------------------------------------
@@ -254,7 +297,7 @@ public static partial class Data
         foreach (var ev in events)
             if (NoteA2sEvent(ev, replay: true) != A2sAcceptResult.Duplicate) accepted++;
 
-        if (kind is "warning" or "typhoon")
+        if (kind is "warning" or "typhoon" or "sediment" or "heat" or "evacuation")
         {
             var freshKeys = events.Where(e => e.Kind == kind).Select(e => e.Key).ToHashSet();
             lock (A2sLock)

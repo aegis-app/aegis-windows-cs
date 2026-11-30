@@ -108,6 +108,8 @@ public static partial class Data
             sections.Add(await TsunamiSectionAsync());
             if (await EewSectionAsync() is { } eew) sections.Add(eew);
             sections.Add(await QuakeSectionAsync());
+            // 📢 汎用種別 (段階 4) は保持分をそのまま末尾に並べる
+            sections.AddRange(A2sGenericSectionsSnapshot());
         }
         sections.Insert(0, Summarize(sections));
         return sections;

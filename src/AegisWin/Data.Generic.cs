@@ -1,0 +1,537 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+namespace AegisWin;
+
+// ========================================
+// 📢 汎用種別 (洪水・土砂・竜巻・記録的短時間大雨・線状降水帯・
+// 火山・河川・ダム・熱中症・避難情報) の表示モデル
+// ========================================
+// 📌 Aegis 系全体統一・段階 4。専用表示を持つ 5 種別 (地震・EEW・
+// 津波・警報・台風) 以外の 10 種別は、Android 版の汎用表示と
+// bosai の AdvisoryItem と同じ考え方で扱う: 種別ごとのラベル・色の
+// 表 + 1 つの汎用イベント (タイトル / メタ行 / 本文行 / 時刻 /
+// 出典) への変換。種別ごとの変換は表引きと項目の組み立てだけに
+// 薄く保ち、描画・通知は既存の Section / NotifyCandidate の流れに
+// そのまま乗せる。
+// 📌 時刻のラベルは種別の性質で決める: 発表のみの種別は
+// 「発表時刻」、河川・ダムは観測値なので「観測時刻」とし、
+// 発生時刻とは決して呼ばない (共通仕様 §2)。
+// 📌 色と文言の正は Aegis Bot の embeds (aegis-bot/src/embeds/*.ts)。
+
+public static partial class Data
+{
+    // ----------------------------------------
+    // 🏷️ 種別ラベル・色の表
+    // ----------------------------------------
+    /// <summary>全 15 種別の表示名 (ハブの種別カノン)</summary>
+    public static readonly IReadOnlyDictionary<string, string> A2sKindLabels =
+        new Dictionary<string, string>
+        {
+            ["quake"] = "地震情報",
+            ["eew"] = "緊急地震速報",
+            ["tsunami"] = "津波情報",
+            ["warning"] = "気象警報・注意報",
+            ["typhoon"] = "台風情報",
+            ["flood"] = "指定河川洪水予報",
+            ["sediment"] = "土砂災害警戒情報",
+            ["tornado"] = "竜巻注意情報",
+            ["record-rain"] = "記録的短時間大雨情報",
+            ["linear-rain"] = "顕著な大雨に関する情報",
+            ["volcano"] = "火山情報",
+            ["river"] = "河川情報",
+            ["dam"] = "ダム情報",
+            ["heat"] = "熱中症警戒アラート",
+            ["evacuation"] = "避難情報",
+        };
+
+    /// <summary>ハブの全 15 種別 (検証・SSE の受け口で共有する単一の定義)</summary>
+    public static readonly IReadOnlyList<string> A2sEventKinds = new[]
+    {
+        "quake", "eew", "tsunami", "warning", "typhoon",
+        "flood", "sediment", "tornado", "record-rain", "linear-rain",
+        "volcano", "river", "dam", "heat", "evacuation",
+    };
+
+    private static readonly HashSet<string> A2sKindSet = new(A2sEventKinds);
+
+    /// <summary>ハブの種別かどうか</summary>
+    public static bool IsA2sKind(string? kind) => kind is not null && A2sKindSet.Contains(kind);
+
+    /// <summary>汎用モデルで扱う 10 種別かどうか (専用表示の 5 種別以外)</summary>
+    public static bool IsGenericKind(string? kind) => kind switch
+    {
+        "flood" or "sediment" or "tornado" or "record-rain" or "linear-rain"
+            or "volcano" or "river" or "dam" or "heat" or "evacuation" => true,
+        _ => false,
+    };
+
+    /// <summary>種別の表示名。表に無い値は種別名そのままではなく中立名に倒す</summary>
+    public static string A2sKindLabel(string? kind)
+        => kind is not null && A2sKindLabels.TryGetValue(kind, out var label) ? label : "防災情報";
+
+    // 🎨 固定色の種別 (Bot の embeds の固定値)
+    public const string SedimentColorHex = "#d32f2f";
+    public const string TornadoColorHex = "#e64a19";
+    public const string RecordRainColorHex = "#5e35b1";
+    public const string LinearRainColorHex = "#5e35b1";
+
+    /// <summary>洪水予報の色 (Bot floodColor: 解除・ severity 0 は緑、
+    /// 5=紫 / 4=赤 / 3=橙 / 2以下=黄)</summary>
+    public static string FloodColorHex(int severity, bool cancelled)
+    {
+        if (cancelled || severity <= 0) return "#43a047";
+        if (severity >= 5) return "#8e24aa";
+        if (severity == 4) return "#d32f2f";
+        if (severity == 3) return "#ef6c00";
+        return "#f9a825";
+    }
+
+    /// <summary>火山の色 (Bot volcanoColor)</summary>
+    public static string VolcanoColorHex(string? category, int? level)
+    {
+        if (category == "噴火速報") return "#d32f2f";
+        if (level is >= 4) return "#d32f2f";
+        if (level is >= 3) return "#ef6c00";
+        if (category == "噴火警報・予報") return "#ef6c00";
+        return "#607d8b";
+    }
+
+    /// <summary>河川の状態色 (Bot riverColor)</summary>
+    public static string RiverColorHex(int stateSeverity)
+    {
+        if (stateSeverity >= 5) return "#8e24aa";
+        if (stateSeverity == 4) return "#d32f2f";
+        if (stateSeverity == 3) return "#e64a19";
+        if (stateSeverity == 2) return "#ef6c00";
+        if (stateSeverity == 1) return "#f9a825";
+        if (stateSeverity < 0) return "#757575";
+        return "#42a5f5";
+    }
+
+    /// <summary>ダムの色 (Bot dam: 放流中は橙、停止は青)</summary>
+    public static string DamColorHex(bool discharging) => discharging ? "#ef6c00" : "#42a5f5";
+
+    /// <summary>熱中症の色 (Bot heatColor)</summary>
+    public static string HeatColorHex(int level)
+    {
+        if (level >= 3) return "#8e24aa";
+        if (level == 2) return "#d32f2f";
+        if (level == 1) return "#ef6c00";
+        return "#757575";
+    }
+
+    /// <summary>避難情報の色 (Bot evacuationColor: 警戒レベルの公式色
+    /// L3 赤 / L4 紫 / L5 黒、レベル不明は橙、解除は灰)</summary>
+    public static string EvacuationColorHex(string? status, int? maxLevel)
+    {
+        if (status == "lifted") return "#78909c";
+        return maxLevel switch
+        {
+            5 => "#212121",
+            4 => "#8e24aa",
+            3 => "#d32f2f",
+            _ => "#ef6c00",
+        };
+    }
+
+    /// <summary>避難情報の警戒レベル名 (Bot evacuationLevelLabel)</summary>
+    public static string EvacuationLevelLabel(int level) => level switch
+    {
+        3 => "レベル3 高齢者等避難",
+        4 => "レベル4 避難指示",
+        5 => "レベル5 緊急安全確保",
+        _ => $"レベル{level}",
+    };
+
+    /// <summary>避難情報の出典ラベル (Bot の規則: 公式ポータル由来は
+    /// 「<都道府県>防災ポータル」、非公式フォールバックは媒体名そのもの)</summary>
+    public static string EvacuationSourceLabel(bool official, string prefName)
+        => official ? $"{prefName}防災ポータル" : "Yahoo!天気・災害";
+
+    /// <summary>対象地区の表示上限 (Bot EVACUATION_DISTRICT_LIMIT)</summary>
+    public const int EvacuationDistrictLimit = 10;
+
+    /// <summary>色から表示レベル (Section.Level) を導く。紫・黒・赤・
+    /// 深橙は danger、橙・黄・紫 (電文系) は warn、それ以外は info</summary>
+    private static string LevelForColor(string colorHex) => colorHex switch
+    {
+        "#8e24aa" or "#212121" or "#d32f2f" or "#e64a19" => "danger",
+        "#ef6c00" or "#f9a825" or "#5e35b1" => "warn",
+        _ => "info",
+    };
+
+    // ----------------------------------------
+    // 📢 汎用イベント (タイトル + メタ + 本文行 + 時刻 + 出典)
+    // ----------------------------------------
+    /// <summary>汎用種別1件の表示モデル。TimeText はラベル込みの
+    /// 時刻行 (「発表時刻: …」/「観測時刻: …」。無ければ空)、
+    /// SourceText は出典行 (「出典: …｜A.A.S 編集電文」)</summary>
+    public sealed record GenericEvent(string Kind, string Key, string Title,
+        string ColorHex, string Level, string Meta, List<string> Lines,
+        string TimeText, string SourceText);
+
+    private static string MetaLine(params string?[] parts)
+        => string.Join(" ／ ", parts.Where(p => !string.IsNullOrEmpty(p)));
+
+    private static List<string> TextLines(string? headline, string? text)
+    {
+        var lines = new List<string>();
+        if (!string.IsNullOrEmpty(headline)) lines.Add(headline);
+        if (!string.IsNullOrEmpty(text) && text != headline) lines.Add(text);
+        return lines;
+    }
+
+    private static string NumText(double v)
+        => v == Math.Floor(v) && Math.Abs(v) < 1e15
+            ? ((long)v).ToString(CultureInfo.InvariantCulture)
+            : v.ToString(CultureInfo.InvariantCulture);
+
+    private static string NumOrMissing(double? v, string unit)
+        => v is { } n ? NumText(n) + unit : "欠測";
+
+    /// <summary>発表時刻の行。発表のみの種別は必ずこのラベルで出す</summary>
+    private static string AnnouncedText(string? reportDatetime)
+        => string.IsNullOrEmpty(reportDatetime) ? "" : $"発表時刻: {reportDatetime}";
+
+    /// <summary>観測時刻の行 (河川・ダム専用)。発生・発表とは呼ばない</summary>
+    private static string ObservedText(string? observedAt)
+        => string.IsNullOrEmpty(observedAt) ? "" : $"観測時刻: {observedAt}";
+
+    /// <summary>種別ごとの一次情報源。避難情報だけは公式/非公式で
+    /// 出典が変わるため変換側で組み立てる (ここはそれ以外)</summary>
+    private static string SourceTextFor(string kind) => kind switch
+    {
+        "river" or "dam" => "出典: 国土交通省 川の防災情報｜A.A.S 編集電文",
+        "heat" => "出典: 環境省熱中症予防情報サイト｜A.A.S 編集電文",
+        _ => "出典: 気象庁｜A.A.S 編集電文",
+    };
+
+    /// <summary>
+    /// A.A.S の汎用種別イベントを表示モデルへ変換する。専用種別・
+    /// 形の崩れたイベントは null。欠落した任意項目 (地区・観測所・
+    /// 地点別値などの空配列を含む) は落とさず、項目ごとに出さない
+    /// だけで変換自体は成功させる。
+    /// </summary>
+    public static GenericEvent? A2sGenericEvent(A2sEvent ev)
+    {
+        if (!IsGenericKind(ev.Kind)) return null;
+        var o = ev.Raw;
+        return ev.Kind switch
+        {
+            "flood" => FloodGeneric(o, ev),
+            "sediment" => SedimentGeneric(o, ev),
+            "tornado" => TornadoGeneric(o, ev),
+            "record-rain" => RecordRainGeneric(o, ev),
+            "linear-rain" => LinearRainGeneric(o, ev),
+            "volcano" => VolcanoGeneric(o, ev),
+            "river" => RiverGeneric(o, ev),
+            "dam" => DamGeneric(o, ev),
+            "heat" => HeatGeneric(o, ev),
+            "evacuation" => EvacuationGeneric(o, ev),
+            _ => null,
+        };
+    }
+
+    private static GenericEvent FloodGeneric(JsonNode o, A2sEvent ev)
+    {
+        int severity = IntOf(o, "severity") ?? 0;
+        bool cancelled = BoolOf(o, "cancelled") == true;
+        string color = FloodColorHex(severity, cancelled);
+        string title = StrOf(o, "title") ?? "";
+        if (title.Length == 0)
+            title = $"{StrOf(o, "river") ?? ""} {StrOf(o, "category") ?? ""}".Trim();
+        if (cancelled) title += "（解除）";
+        var lines = TextLines(StrOf(o, "headline"), StrOf(o, "text"));
+        var stations = new List<string>();
+        if (ArrOf(o, "stations") is { } arr)
+        {
+            foreach (var s in arr)
+            {
+                string name = StrOf(s, "name") ?? "";
+                if (name.Length == 0) continue;
+                var parts = new List<string> { name };
+                if (StrOf(s, "waterLevel") is { } wl) parts.Add($"水位 {wl}m");
+                if (StrOf(s, "condition") is { } cond) parts.Add(cond);
+                stations.Add(string.Join(" / ", parts));
+            }
+        }
+        if (stations.Count > 0)
+        {
+            var shown = stations.Take(8).ToList();
+            int rest = stations.Count - shown.Count;
+            lines.Add($"対象観測所の現況: {string.Join("、", shown)}"
+                + (rest > 0 ? $" ほか{rest}観測所" : ""));
+        }
+        var rivers = ArrOf(o, "rivers") is { } rv
+            ? rv.Select(r => StrOf(r)).Where(s => !string.IsNullOrEmpty(s)).Select(s => s!).ToList()
+            : new List<string>();
+        string meta = MetaLine(
+            rivers.Count > 0 ? $"対象河川: {string.Join("、", rivers)}" : null,
+            StrOf(o, "area") is { } area && area.Length > 0 ? $"予報区域: {area}" : null,
+            StrOf(o, "category") is { } cat && cat.Length > 0 ? $"種別: {cat}" : null,
+            StrOf(o, "office") is { } office && office.Length > 0 ? $"発表官署: {office}" : null);
+        return new GenericEvent(ev.Kind, ev.Key, title, color, LevelForColor(color),
+            meta, lines, AnnouncedText(StrOf(o, "reportDatetime")), SourceTextFor(ev.Kind));
+    }
+
+    private static GenericEvent SedimentGeneric(JsonNode o, A2sEvent ev)
+    {
+        var lines = new List<string>();
+        if (StrOf(o, "headline") is { } h && h.Length > 0) lines.Add(h);
+        string title = $"土砂災害警戒情報 {StrOf(o, "prefName") ?? ""} {StrOf(o, "cityName") ?? ""}".Trim();
+        if (BoolOf(o, "released") == true) title += "（解除）";
+        return new GenericEvent(ev.Kind, ev.Key, title, SedimentColorHex,
+            LevelForColor(SedimentColorHex), "", lines,
+            AnnouncedText(StrOf(o, "reportDatetime")), SourceTextFor(ev.Kind));
+    }
+
+    private static GenericEvent TornadoGeneric(JsonNode o, A2sEvent ev)
+    {
+        bool witnessed = BoolOf(o, "witnessed") == true;
+        var areas = StrListOf(o, "areas");
+        string meta = MetaLine(
+            areas.Count > 0 ? $"対象地域: {string.Join("、", areas)}" : null,
+            StrOf(o, "office") is { } office && office.Length > 0 ? $"発表官署: {office}" : null,
+            StrOf(o, "validUntil") is { } vu && vu.Length > 0 ? $"有効期限: {vu}" : null);
+        return new GenericEvent(ev.Kind, ev.Key,
+            witnessed ? "竜巻注意情報（目撃情報あり）" : "竜巻注意情報",
+            TornadoColorHex, LevelForColor(TornadoColorHex), meta,
+            TextLines(StrOf(o, "headline"), StrOf(o, "text")),
+            AnnouncedText(StrOf(o, "reportDatetime")), SourceTextFor(ev.Kind));
+    }
+
+    private static GenericEvent RecordRainGeneric(JsonNode o, A2sEvent ev)
+    {
+        string typeLabel = StrOf(o, "rainfallType") switch
+        {
+            "observed" => "観測",
+            "analysis" => "解析雨量",
+            _ => "",
+        };
+        string? rain = StrOf(o, "rainfallLabel") is { } rl && rl.Length > 0
+            ? $"雨量（1時間）: {rl}" + (typeLabel.Length > 0 ? $"（{typeLabel}）" : "") : null;
+        var areas = StrListOf(o, "areas");
+        string meta = MetaLine(
+            StrOf(o, "station") is { } st && st.Length > 0 ? $"地点: {st}" : null,
+            rain,
+            areas.Count > 0 ? $"対象地域: {string.Join("、", areas)}" : null);
+        return new GenericEvent(ev.Kind, ev.Key, "記録的短時間大雨情報",
+            RecordRainColorHex, LevelForColor(RecordRainColorHex), meta,
+            TextLines(StrOf(o, "headline"), StrOf(o, "text")),
+            AnnouncedText(StrOf(o, "reportDatetime")), SourceTextFor(ev.Kind));
+    }
+
+    private static GenericEvent LinearRainGeneric(JsonNode o, A2sEvent ev)
+    {
+        var areas = StrListOf(o, "areas");
+        string meta = MetaLine(
+            areas.Count > 0 ? $"対象地域: {string.Join("、", areas)}" : null,
+            StrOf(o, "office") is { } office && office.Length > 0 ? $"発表官署: {office}" : null);
+        string title = StrOf(o, "title") ?? "";
+        if (title.Length == 0) title = "顕著な大雨に関する情報";
+        return new GenericEvent(ev.Kind, ev.Key, title,
+            LinearRainColorHex, LevelForColor(LinearRainColorHex), meta,
+            TextLines(StrOf(o, "headline"), StrOf(o, "text")),
+            AnnouncedText(StrOf(o, "reportDatetime")), SourceTextFor(ev.Kind));
+    }
+
+    private static GenericEvent VolcanoGeneric(JsonNode o, A2sEvent ev)
+    {
+        int? level = IntOf(o, "level");
+        string color = VolcanoColorHex(StrOf(o, "category"), level);
+        string levelText = "";
+        if (level is { } lv)
+            levelText = StrOf(o, "levelName") is { } ln && ln.Length > 0
+                ? $"レベル{lv}（{ln}）" : $"レベル{lv}";
+        var areas = StrListOf(o, "areas");
+        string meta = MetaLine(
+            levelText.Length > 0 ? $"噴火警戒レベル: {levelText}" : null,
+            areas.Count > 0 ? $"対象市町村: {string.Join("、", areas)}" : null);
+        string title = $"{StrOf(o, "volcanoName") ?? ""} {StrOf(o, "category") ?? ""}".Trim();
+        return new GenericEvent(ev.Kind, ev.Key, title, color, LevelForColor(color),
+            meta, TextLines(StrOf(o, "headline"), StrOf(o, "text")),
+            AnnouncedText(StrOf(o, "reportDatetime")), SourceTextFor(ev.Kind));
+    }
+
+    private static GenericEvent RiverGeneric(JsonNode o, A2sEvent ev)
+    {
+        int severity = IntOf(o, "stateSeverity") ?? 0;
+        string color = RiverColorHex(severity);
+        bool isLevel = StrOf(o, "metric") != "rain";
+        double? value = NumOf(o, "value");
+        string current;
+        if (isLevel)
+        {
+            current = value is { } v ? $"現在水位: {NumText(v)}m" : "現在水位: 欠測";
+        }
+        else
+        {
+            var parts = new List<string>();
+            if (value is { } v) parts.Add($"時間雨量: {NumText(v)}mm");
+            if (NumOf(o, "rain10m") is { } r10) parts.Add($"10分雨量: {NumText(r10)}mm");
+            current = parts.Count > 0 ? string.Join(" ／ ", parts) : "雨量: 欠測";
+        }
+        var lines = new List<string>();
+        if (isLevel && Child(o, "thresholds") is { } t)
+        {
+            var tp = new List<string>();
+            if (NumOf(t, "standby") is { } s1) tp.Add($"水防団待機 {NumText(s1)}m");
+            if (NumOf(t, "caution") is { } s2) tp.Add($"氾濫注意 {NumText(s2)}m");
+            if (NumOf(t, "refuge") is { } s3) tp.Add($"避難判断 {NumText(s3)}m");
+            if (NumOf(t, "danger") is { } s4) tp.Add($"氾濫危険 {NumText(s4)}m");
+            if (NumOf(t, "flood") is { } s5) tp.Add($"氾濫発生 {NumText(s5)}m");
+            if (tp.Count > 0) lines.Add($"基準水位: {string.Join(" / ", tp)}");
+        }
+        lines.Add("値は速報値（未精査）です。");
+        string meta = MetaLine(
+            StrOf(o, "systemName") is { } sys && sys.Length > 0 ? $"水系: {sys}" : null,
+            current);
+        string title = $"{StrOf(o, "riverName") ?? ""} {StrOf(o, "stationName") ?? ""}（{StrOf(o, "levelState") ?? ""}）";
+        return new GenericEvent(ev.Kind, ev.Key, title, color, LevelForColor(color),
+            meta, lines, ObservedText(StrOf(o, "observedAt")), SourceTextFor(ev.Kind));
+    }
+
+    private static GenericEvent DamGeneric(JsonNode o, A2sEvent ev)
+    {
+        bool discharging = BoolOf(o, "discharging") == true;
+        string color = DamColorHex(discharging);
+        string meta = MetaLine(
+            StrOf(o, "systemName") is { } sys && sys.Length > 0 ? $"水系: {sys}" : null,
+            $"貯水率: {NumOrMissing(NumOf(o, "storageRate"), "%")}",
+            $"貯水位: {NumOrMissing(NumOf(o, "storageLevel"), "m")}",
+            $"全流入量: {NumOrMissing(NumOf(o, "inflow"), "m³/s")}",
+            $"全放流量: {NumOrMissing(NumOf(o, "outflow"), "m³/s")}");
+        string title = $"{StrOf(o, "name") ?? ""}（{StrOf(o, "riverName") ?? ""}） {(discharging ? "放流中" : "放流停止")}";
+        return new GenericEvent(ev.Kind, ev.Key, title, color, LevelForColor(color),
+            meta, new List<string> { "値は速報値（未精査）です。" },
+            ObservedText(StrOf(o, "observedAt")), SourceTextFor(ev.Kind));
+    }
+
+    private static GenericEvent HeatGeneric(JsonNode o, A2sEvent ev)
+    {
+        int level = IntOf(o, "level") ?? 0;
+        string color = HeatColorHex(level);
+        var targets = new List<string>();
+        if (Child(o, "target1") is { } t1 && (IntOf(t1, "flag") ?? 0) >= 1)
+            targets.Add($"当日（{StrOf(t1, "date") ?? ""}）");
+        if (Child(o, "target2") is { } t2 && (IntOf(t2, "flag") ?? 0) >= 1)
+            targets.Add($"翌日（{StrOf(t2, "date") ?? ""}）");
+        string? wbgt = NumOf(o, "maxWbgt") is { } w
+            ? $"日最高WBGT: {NumText(w)}"
+                + (StrOf(o, "maxWbgtStation") is { } ws && ws.Length > 0 ? $"（{ws}）" : "")
+            : null;
+        string meta = MetaLine(
+            $"都道府県: {StrOf(o, "prefName") ?? ""}",
+            targets.Count > 0 ? $"対象日: {string.Join(" / ", targets)}" : null,
+            wbgt);
+        string title = $"{StrOf(o, "levelName") ?? ""} {StrOf(o, "areaName") ?? ""}".Trim();
+        if (BoolOf(o, "released") == true) title += "（解除）";
+        return new GenericEvent(ev.Kind, ev.Key, title, color, LevelForColor(color),
+            meta, new List<string>(), AnnouncedText(StrOf(o, "reportDatetime")),
+            SourceTextFor(ev.Kind));
+    }
+
+    private static GenericEvent EvacuationGeneric(JsonNode o, A2sEvent ev)
+    {
+        string? status = StrOf(o, "status");
+        bool lifted = status == "lifted";
+        int? maxLevel = IntOf(o, "maxLevel");
+        string color = EvacuationColorHex(status, maxLevel);
+        string prefName = StrOf(o, "prefName") ?? "";
+        string place = $"{prefName}{StrOf(o, "cityName") ?? ""}";
+        string title = lifted ? $"避難情報 解除 {place}" : $"避難情報 {place}";
+        bool official = BoolOf(o, "official") == true;
+        var lines = new List<string>();
+        if (!official)
+            lines.Add("⚠️ 非公式ソース: この情報は公式ポータル由来ではありません。"
+                + "避難の判断は自治体・都道府県の公式発表を確認してください");
+        if (StrOf(o, "headline") is { } h && h.Length > 0) lines.Add(h);
+        var metaParts = new List<string?>();
+        if (!lifted && maxLevel is { } ml) metaParts.Add($"警戒レベル: {EvacuationLevelLabel(ml)}");
+        if (IntOf(o, "totalHouseholds") is { } th)
+            metaParts.Add($"対象世帯数: {th.ToString("N0", CultureInfo.InvariantCulture)}世帯");
+        if (IntOf(o, "totalPeople") is { } tppl)
+            metaParts.Add($"対象人数: {tppl.ToString("N0", CultureInfo.InvariantCulture)}人");
+        // 📋 対象地区は Bot と同じく先頭10地区 + 「ほかN地区」
+        var districts = new List<string>();
+        if (ArrOf(o, "districts") is { } arr)
+        {
+            foreach (var d in arr)
+            {
+                string name = StrOf(d, "name") ?? "";
+                if (name.Length == 0) continue;
+                districts.Add(StrOf(d, "category") is { } cat && cat.Length > 0
+                    ? $"{name}（{cat}）" : name);
+            }
+        }
+        if (districts.Count > 0)
+        {
+            var shown = districts.Take(EvacuationDistrictLimit).ToList();
+            int rest = districts.Count - shown.Count;
+            lines.Add($"対象地区（{districts.Count}地区）: {string.Join("、", shown)}"
+                + (rest > 0 ? $" ほか{rest}地区" : ""));
+        }
+        string sourceLabel = EvacuationSourceLabel(official, prefName);
+        string source = StrOf(o, "sourceUrl") is { } url && url.Length > 0
+            ? $"出典: {sourceLabel}（{url}）｜A.A.S 編集電文"
+            : $"出典: {sourceLabel}｜A.A.S 編集電文";
+        string timeText = AnnouncedText(StrOf(o, "announcedAt") ?? StrOf(o, "time"));
+        return new GenericEvent(ev.Kind, ev.Key, title, color,
+            lifted ? "ok" : LevelForColor(color),
+            MetaLine(metaParts.ToArray()), lines, timeText, source);
+    }
+
+    private static List<string> StrListOf(JsonNode node, string key)
+        => ArrOf(node, key) is { } arr
+            ? arr.Select(x => StrOf(x)).Where(s => !string.IsNullOrEmpty(s)).Select(s => s!).ToList()
+            : new List<string>();
+
+    // ----------------------------------------
+    // 🖥️ 表示セクション・🔔 通知候補への変換
+    // ----------------------------------------
+    private static readonly IReadOnlyDictionary<string, string> GenericEmojis =
+        new Dictionary<string, string>
+        {
+            ["flood"] = "🌊", ["sediment"] = "🏔️", ["tornado"] = "🌪️",
+            ["record-rain"] = "🌧️", ["linear-rain"] = "🌧️", ["volcano"] = "🌋",
+            ["river"] = "🏞️", ["dam"] = "🏞️", ["heat"] = "🌡️", ["evacuation"] = "🏃",
+        };
+
+    /// <summary>汎用イベントを表示セクションにする (本文は
+    /// メタ行 → 本文行 → 時刻行 → 出典行の順)</summary>
+    public static Section A2sGenericSection(GenericEvent g)
+    {
+        var parts = new List<string>();
+        if (g.Meta.Length > 0) parts.Add(g.Meta);
+        parts.AddRange(g.Lines);
+        if (g.TimeText.Length > 0) parts.Add(g.TimeText);
+        parts.Add(g.SourceText);
+        string emoji = GenericEmojis.TryGetValue(g.Kind, out var e) ? e : "📢";
+        return new Section($"{emoji} {g.Title}", string.Join("\n", parts), g.Level);
+    }
+
+    /// <summary>A.A.S イベントから表示セクションを直接作る (汎用種別以外は null)</summary>
+    public static Section? A2sGenericSection(A2sEvent ev)
+        => A2sGenericEvent(ev) is { } g ? A2sGenericSection(g) : null;
+
+    /// <summary>保持中の汎用種別セクション (新しい順)</summary>
+    public static List<Section> A2sGenericSectionsSnapshot()
+        => A2sSnapshotOfKinds(IsGenericKind)
+            .Select(A2sGenericSection).Where(s => s is not null).Select(s => s!).ToList();
+
+    /// <summary>汎用種別の通知候補を作る。ID は種別+キーで安定させる</summary>
+    public static NotifyCandidate? A2sGenericCandidate(A2sEvent ev)
+    {
+        var g = A2sGenericEvent(ev);
+        if (g is null) return null;
+        var section = A2sGenericSection(g);
+        return new NotifyCandidate(ev.Kind, $"generic:{ev.Kind}:{ev.Key}",
+            section.Title, section.Body, 0, g.Level);
+    }
+
+    /// <summary>保持中の汎用種別の通知候補 (新しい順)</summary>
+    public static List<NotifyCandidate> A2sGenericCandidatesSnapshot()
+        => A2sSnapshotOfKinds(IsGenericKind)
+            .Select(A2sGenericCandidate).Where(c => c is not null).Select(c => c!).ToList();
+}
