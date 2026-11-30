@@ -143,7 +143,7 @@ try
     Check(merged.Place == "群馬県南部" && merged.MaxScale == 40 && merged.Sev == "HIGH", "quake merged basics");
     Check(merged.Detail.Contains("11/19 06:41発生") && merged.Detail.Contains("確定")
         && merged.Detail.Contains("M4.8") && merged.Detail.Contains("深さ約40km"), "quake detail head");
-    Check(merged.Detail.Contains("津波の心配なし"), "quake detail tsunami none");
+    Check(merged.Detail.Contains("津波の心配はありません"), "quake detail tsunami none");
     Check(merged.Detail.Contains("最大震度観測 高崎市高松町"), "quake detail top point");
     Check(merged.Detail.Contains("高崎市の震度 4（実測／観測点「高崎市高松町」の実測震度 4）"),
         "quake detail takasaki measured");
@@ -182,7 +182,7 @@ try
     };
     var mergedPair = Data.MergeQuakeGroup(new List<Data.QuakeTelegram> { tgPrompt, tgDetail });
     Check(mergedPair.Place == "群馬県南部" && mergedPair.MaxScale == 40
-        && mergedPair.Detail.Contains("津波の心配なし"), "quake merge prefers detail and decided tsunami");
+        && mergedPair.Detail.Contains("津波の心配はありません"), "quake merge prefers detail and decided tsunami");
     Check(Data.LocationCity(Data.Takasaki) == "高崎市" && Data.LocationCity(Data.Omiya) == "さいたま市",
         "location city fixed");
     Check(Data.LocationCity(new Location("伊勢崎市", 36.3, 139.2, "100000", "南部")) == "伊勢崎市",
@@ -207,6 +207,27 @@ try
     var tsunamiWatchOnly = new Data.TsunamiInfo { Time = "2026/11/26 09:01:00" };
     tsunamiWatchOnly.Areas.Add(new Data.TsunamiArea("福島県沿岸", "Watch", "1m", null, null));
     Check(Data.BuildTsunamiSection(tsunamiWatchOnly).Level == "warn", "tsunami watch level");
+    // 🌊 ラベル表の正典化 (Aegis 系全体統一・段階 1): 閉じた語彙の
+    // 全値を固定する。grade の生文字列が表示に出てはならない
+    Check(Data.TsunamiGradeLabel("MajorWarning") == "大津波警報", "grade label MajorWarning");
+    Check(Data.TsunamiGradeLabel("Warning") == "津波警報", "grade label Warning");
+    Check(Data.TsunamiGradeLabel("Watch") == "津波注意報", "grade label Watch");
+    Check(Data.TsunamiGradeLabel("Forecast") == "津波予報", "grade label Forecast");
+    Check(Data.TsunamiGradeLabel("Unknown") == "津波情報", "grade label Unknown");
+    Check(Data.TsunamiGradeLabel("SomethingNew") == "津波情報", "grade label fallback");
+    Check(Data.TsunamiKindLabel("None") == "津波の心配はありません", "kind label None");
+    Check(Data.TsunamiKindLabel("NonEffective") == "若干の海面変動が予想されますが、津波被害の心配はありません", "kind label NonEffective");
+    Check(Data.TsunamiKindLabel("Forecast") == "若干の海面変動の可能性があります", "kind label Forecast");
+    Check(Data.TsunamiKindLabel("Advisory") == "津波注意報が発表されています", "kind label Advisory");
+    Check(Data.TsunamiKindLabel("Warning") == "津波警報が発表されています", "kind label Warning");
+    Check(Data.TsunamiKindLabel("Checking") == "調査中", "kind label Checking");
+    Check(Data.TsunamiKindLabel("Unknown") == "調査中", "kind label Unknown");
+    Check(Data.TsunamiKindLabel("Unknown", foreign: true) == "情報なし", "kind label foreign Unknown");
+    Check(Data.TsunamiKindLabel("SomethingNew") == "調査中", "kind label fallback");
+    var tsunamiForecastOnly = new Data.TsunamiInfo { Time = "2026/11/26 09:01:00" };
+    tsunamiForecastOnly.Areas.Add(new Data.TsunamiArea("千葉県沿岸", "Forecast", "0.2m", null, null));
+    Check(Data.BuildTsunamiSection(tsunamiForecastOnly).Body.Contains("津波予報: 千葉県沿岸"),
+        "tsunami forecast group label not raw");
     var tsunamiCancelled = new Data.TsunamiInfo { Cancelled = true, Time = "2026/11/26 10:00:00" };
     Check(Data.BuildTsunamiSection(tsunamiCancelled).Level == "ok"
         && Data.BuildTsunamiSection(tsunamiCancelled).Body.Contains("解除"), "tsunami cancelled section");
