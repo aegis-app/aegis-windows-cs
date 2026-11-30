@@ -232,6 +232,16 @@ try
     tsunamiForecastOnly.Areas.Add(new Data.TsunamiArea("千葉県沿岸", "Forecast", "0.2m", null, null));
     Check(Data.BuildTsunamiSection(tsunamiForecastOnly).Body.Contains("津波予報: 千葉県沿岸"),
         "tsunami forecast group label not raw");
+    // 🌊 予報のみでは注意報の行動喚起を出さない (Bot の扱いに合わせる。
+    // 全体統一・段階 5)。レベルは info で、まとめでは「予報あり」になる
+    var tsunamiForecastSec = Data.BuildTsunamiSection(tsunamiForecastOnly);
+    Check(tsunamiForecastSec.Level == "info"
+        && tsunamiForecastSec.Body.Contains("津波予報が発表されています")
+        && !tsunamiForecastSec.Body.Contains("津波注意報が発表されています"),
+        "tsunami forecast-only has no advisory guidance");
+    Check(Data.BuildTsunamiSection(tsunamiWatchOnly).Body
+            .Contains("津波注意報が発表されています"),
+        "tsunami watch keeps advisory guidance");
     var tsunamiCancelled = new Data.TsunamiInfo { Cancelled = true, Time = "2026/11/26 10:00:00" };
     Check(Data.BuildTsunamiSection(tsunamiCancelled).Level == "ok"
         && Data.BuildTsunamiSection(tsunamiCancelled).Body.Contains("解除"), "tsunami cancelled section");
@@ -600,6 +610,21 @@ try
     Check(sumWatch.Body.Contains("津波: 注意報あり") && sumWatch.Level == "warn", "summary tsunami watch");
     var sumOk = Data.Summarize(new List<Section> { new("🌊 津波情報", "なし", "ok") });
     Check(sumOk.Body.Contains("津波: なし"), "summary tsunami none");
+    // 🌊 予報のみの津波はまとめでも「予報あり」(段階 5)
+    var sumForecast = Data.Summarize(new List<Section> { new("🌊 津波情報", "予報", "info") });
+    Check(sumForecast.Body.Contains("津波: 予報あり") && sumForecast.Level == "ok",
+        "summary tsunami forecast");
+    // 📢 汎用種別 (段階 4) も warn 以上はまとめへ集約する (段階 5)。
+    // info の汎用セクションは載せない
+    var sumGeneric = Data.Summarize(new List<Section>(),
+        new List<Section>
+        {
+            new("🏃 避難情報 草津町", "レベル4 避難指示", "danger"),
+            new("🌡️ 熱中症警戒アラート 群馬県", "本文", "info"),
+        });
+    Check(sumGeneric.Body.Contains("その他の警戒情報: 🏃 避難情報 草津町")
+        && !sumGeneric.Body.Contains("熱中症") && sumGeneric.Level == "danger",
+        "summary aggregates generic sections");
     var sumEmpty = Data.Summarize(new List<Section>());
     Check(sumEmpty.Body.Contains("特に注意が必要な情報はありません"), "summary empty");
 

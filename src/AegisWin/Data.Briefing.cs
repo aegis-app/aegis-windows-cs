@@ -88,6 +88,7 @@ public static partial class Data
     public static async Task<List<Section>> BuildBriefingAsync()
     {
         List<Section> sections;
+        List<Section>? genericSections = null;
         if (Mode == "server")
         {
             sections = await FetchServerBriefingAsync();
@@ -108,10 +109,12 @@ public static partial class Data
             sections.Add(await TsunamiSectionAsync());
             if (await EewSectionAsync() is { } eew) sections.Add(eew);
             sections.Add(await QuakeSectionAsync());
-            // 📢 汎用種別 (段階 4) は保持分をそのまま末尾に並べる
-            sections.AddRange(A2sGenericSectionsSnapshot());
+            // 📢 汎用種別 (段階 4) は保持分をそのまま末尾に並べる。
+            // まとめカードにも拾うため、汎用分は別変数で保持して渡す
+            genericSections = A2sGenericSectionsSnapshot();
+            sections.AddRange(genericSections);
         }
-        sections.Insert(0, Summarize(sections));
+        sections.Insert(0, Summarize(sections, genericSections));
         return sections;
     }
 
@@ -165,7 +168,8 @@ public static partial class Data
     /// 「⚠ 発表中： 」行から警報名を集め (発表注記は落とす)、津波は
     /// レベルから有無を、EEW・台風はセクションの有無から拾う。
     /// </summary>
-    public static Section Summarize(List<Section> sections)
+    public static Section Summarize(List<Section> sections,
+        List<Section>? genericSections = null)
     {
         var lines = new List<string>();
         bool danger = false, warn = false;
@@ -199,6 +203,9 @@ public static partial class Data
         {
             if (tsunami.Level == "danger") { lines.Add("津波: 警報・注意報あり"); danger = true; }
             else if (tsunami.Level == "warn") { lines.Add("津波: 注意報あり"); warn = true; }
+            // 📝 予報のみ (Level info) は「なし」でも「注意報あり」でも
+            // なく予報として拾う (段階 5)
+            else if (tsunami.Level == "info") { lines.Add("津波: 予報あり"); }
             else lines.Add("津波: なし");
         }
 
@@ -223,6 +230,22 @@ public static partial class Data
             string first = quakes.Body.Split('\n').FirstOrDefault() ?? "";
             if (first.Length > 0 && !first.Contains("最近の地震情報はありません"))
                 lines.Add($"最新の地震: {first}");
+        }
+
+        // 📢 汎用種別 (段階 4 で追加した 10 種別): 専用の集約が無いため
+        // まとめから漏れていた。警戒レベル (warn 以上) のセクションの
+        // 見出しを列挙して拾う (段階 5)。info のものはまとめには載せない
+        if (genericSections is not null)
+        {
+            var heads = genericSections
+                .Where(s => s.Level is "danger" or "warn")
+                .Select(s => s.Title).ToList();
+            if (heads.Count > 0)
+            {
+                lines.Add("その他の警戒情報: " + string.Join("、", heads));
+                if (genericSections.Any(s => s.Level == "danger")) danger = true;
+                else warn = true;
+            }
         }
 
         if (lines.Count == 0)
