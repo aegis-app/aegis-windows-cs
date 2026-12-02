@@ -251,6 +251,34 @@
   startedAt / endedAt / detail / reportedAt / time /
   sourceUrl) はすべて表示へ出す。
 
+### 2026-12-02: レーダーとフィードの家族標準への統一（全コードレビュー是正）
+- **JMA ナウキャストのフレーム選択**: `FetchJmaRadarFrameAsync` が
+  `targetTimes_N1.json` の末尾要素（最古）を取っていたため、常時
+  最古の観測を表示していた。家族標準（Python 版
+  `parse_jma_nowcast_latest` と同じ規則）へ統一し、並び順に頼らず
+  basetime == validtime（実況）の要素のうち validtime 最大のものを
+  選ぶ `SelectJmaNowcastFrame` に分離した。実況要素が無ければ例外
+  とし、呼び出し側の RainViewer 代替へ倒す。
+- **鮮度表示**: `MainForm.ParseJmaValidtime` が 12 桁書式で解析して
+  いたため、実際の 14 桁（YYYYMMDDHHMMSS・UTC）validtime の解析が
+  常時失敗し、「約0分前の観測」と表示され鮮度警告が発火しなかった。
+  解析を `Data.ParseJmaValidtime`（14 桁 UTC → JST 壁時計、失敗時は
+  null）へ移し、失敗時に現在時刻へ倒して鮮度を偽る扱いをやめた。
+  解析できない場合は注記に「観測時刻を取得できませんでした」と
+  明示し、WARN ログに残す。
+- **タイル失敗時の代替**: JMA フレーム取得成功後はタイルが全滅して
+  も RainViewer へ切り替わらず、出典注記だけ気象庁になっていた。
+  `DrawTileAsync` が成否を返すようにし、失敗はファミリー標準ログ
+  （`Log.Warn`、source=main）へ残す。JMA タイルが 1 枚も描けない
+  場合は代替経路へ倒し、注記も RainViewer 用に切り替える。
+- **都道府県コード**: 北海道を 011000 から代表予報区コード
+  016000 へ是正した（例外は北海道 016000・鹿児島県 460100・
+  沖縄県 471000 の 3 件で、他は XX0000 が家族標準）。
+- **NHK RSS ホスト**: `www.nhk.or.jp`（301 で本文が返らない）から
+  家族標準の `www3.nhk.or.jp` へ統一し、フィード URL を
+  `Data.NhkRssFeedUrls` に一元化した（診断プローブも同じ定数を
+  使う）。
+
 ## 🌐 Aegis 系共通仕様
 
 本コンポーネントは「Aegis 系共通仕様」（正本: aegis-bot リポジトリ
