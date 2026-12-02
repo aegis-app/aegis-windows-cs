@@ -233,7 +233,7 @@ public static partial class Data
                 lines.Add($"最新の地震: {first}");
         }
 
-        // 📢 汎用種別 (段階 4 で追加した 10 種別): 専用の集約が無いため
+        // 📢 汎用種別 (段階 4 で追加した 10 種別 + 対象拡大の 3 種別): 専用の集約が無いため
         // まとめから漏れていた。警戒レベル (warn 以上) のセクションの
         // 見出しを列挙して拾う (段階 5)。info のものはまとめには載せない
         if (genericSections is not null)

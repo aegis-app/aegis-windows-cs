@@ -90,6 +90,18 @@ public static partial class Data
             "evacuation" => StrOf(obj, "prefName") is not null && StrOf(obj, "cityName") is not null
                 && StrOf(obj, "status") is not null
                 && ArrOf(obj, "districts") is not null && BoolOf(obj, "official") is not null,
+            "quake-advisory" => StrOf(obj, "category") is not null && StrOf(obj, "office") is not null
+                && StrOf(obj, "title") is not null && StrOf(obj, "reportDatetime") is not null,
+            "weather-info" => StrOf(obj, "office") is not null && StrOf(obj, "title") is not null
+                && StrOf(obj, "category") is not null && ArrOf(obj, "areas") is not null
+                && StrOf(obj, "reportDatetime") is not null,
+            // 🔌 停電情報: 合計戸数 (totalHouseholds) は数値が取れない
+            // 県では null が正のため必須にしない。遷移注記 (transition)
+            // も配信時だけの任意項目
+            "power-outage" => StrOf(obj, "utilityId") is not null && StrOf(obj, "utilityName") is not null
+                && StrOf(obj, "prefCode") is not null && StrOf(obj, "prefName") is not null
+                && StrOf(obj, "status") is not null
+                && ArrOf(obj, "municipalities") is not null && StrOf(obj, "sourceUrl") is not null,
             _ => false,
         };
         if (!ok) return null;
@@ -202,11 +214,13 @@ public static partial class Data
         if (!A2sConfigured) return A2sAcceptResult.Duplicate;
 
         // 📌 有効集合型の解除は保持から外す (警報・土砂・熱中症の
-        // released、避難情報の status: "lifted")。ハブ側の保持にも
-        // 解除イベント自体は残らない (配信専用) ため、同じ扱いに揃える
+        // released、避難情報の status: "lifted"、停電情報の
+        // status: "recovered")。ハブ側の保持にも解除イベント自体は
+        // 残らない (配信専用) ため、同じ扱いに揃える
         bool released = (ev.Kind is "warning" or "sediment" or "heat"
                 && BoolOf(ev.Raw, "released") == true)
-            || (ev.Kind == "evacuation" && StrOf(ev.Raw, "status") == "lifted");
+            || (ev.Kind == "evacuation" && StrOf(ev.Raw, "status") == "lifted")
+            || (ev.Kind == "power-outage" && StrOf(ev.Raw, "status") == "recovered");
         A2sAcceptResult result;
         lock (A2sLock)
         {
@@ -401,6 +415,34 @@ public static partial class Data
                     tg.Points.Add(new QuakePoint(pref, pref, scale, IsArea: true));
             }
         }
+        // 📳 長周期地震動の観測情報 (VXSE62 由来、DMDSS 経路だけが
+        // 持つ)。欠落・null は「未知」として保持しない。観測点別の
+        // 階級 (stations) も含めて保持し、表示は最大階級と区域別
+        // (Data.Quake の BuildQuakeDetail) が担う
+        if (Child(o, "lg") is { } lg && IntOf(lg, "maxLgInt") is { } maxLg)
+        {
+            var lgAreas = new List<(string Pref, string Name, int MaxLgInt)>();
+            if (ArrOf(lg, "areas") is { } la)
+            {
+                foreach (var a in la)
+                {
+                    string name = StrOf(a, "name") ?? "";
+                    if (name.Length == 0 || IntOf(a, "maxLgInt") is not { } av) continue;
+                    lgAreas.Add((StrOf(a, "pref") ?? "", name, av));
+                }
+            }
+            var lgStations = new List<(string Name, int LgInt)>();
+            if (ArrOf(lg, "stations") is { } ls)
+            {
+                foreach (var s in ls)
+                {
+                    string name = StrOf(s, "name") ?? "";
+                    if (name.Length == 0 || IntOf(s, "lgInt") is not { } sv) continue;
+                    lgStations.Add((name, sv));
+                }
+            }
+            tg.Lg = new QuakeLg(maxLg, IntOf(lg, "category"), lgAreas, lgStations);
+        }
         return MergeQuakeGroup(new List<QuakeTelegram> { tg });
     }
 
@@ -451,11 +493,17 @@ public static partial class Data
                     Pref = pref,
                     ScaleFrom = from,
                     ScaleTo = IntOf(s, "scaleTo") ?? from,
+                    LgFrom = IntOf(s, "lgFrom"),
+                    LgTo = IntOf(s, "lgTo"),
                 };
                 if (arrivals.TryGetValue(pref, out var at)) area.ArrivalTime = at;
                 info.Areas.Add(area);
             }
         }
+        // 📳 予想長周期地震動階級 (イベント最大)。DMDSS 経路だけが
+        // 持ち、欠落・null は「未知」として保持しない
+        if (Child(o, "lgForecast") is { } lgf && IntOf(lgf, "from") is { } lgFrom)
+            info.LgForecast = (lgFrom, IntOf(lgf, "to"));
         return info;
     }
 
@@ -484,6 +532,19 @@ public static partial class Data
                     height, StrOf(a, "arrivalLabel"), StrOf(a, "firstHeightCondition")));
             }
         }
+        // 🌊 観測値 (VTSE51 沿岸 / VTSE52 沖合由来)。予報だけの
+        // イベントでは欠落または空配列であり、その場合は何も足さない
+        if (ArrOf(o, "observations") is { } observations)
+        {
+            foreach (var ob in observations)
+            {
+                string station = StrOf(ob, "station") ?? "";
+                if (station.Length == 0) continue;
+                info.Observations.Add(new TsunamiObservation(station,
+                    StrOf(ob, "observedAt") ?? "", NumOf(ob, "height"),
+                    StrOf(ob, "heightLabel") ?? "", BoolOf(ob, "offshore") == true));
+            }
+        }
         return info;
     }
 
@@ -509,11 +570,14 @@ public static partial class Data
     public static NotifyCandidate? A2sCurrentTsunamiCandidate()
         => A2sCurrentTsunamiEvent() is { } ev ? A2sTsunamiCandidate(ev) : null;
 
-    /// <summary>A.A.S の津波イベントの通知候補を作る (解除・区域なしは null)</summary>
+    /// <summary>A.A.S の津波イベントの通知候補を作る (解除・
+    /// 区域も観測値も無いものは null。観測情報だけのイベントも
+    /// 通知対象にする)</summary>
     public static NotifyCandidate? A2sTsunamiCandidate(A2sEvent ev)
     {
         var info = A2sTsunamiToInfo(ev);
-        if (info is null || info.Cancelled || info.Areas.Count == 0) return null;
+        if (info is null || info.Cancelled
+            || (info.Areas.Count == 0 && info.Observations.Count == 0)) return null;
         var section = BuildTsunamiSection(info);
         return new NotifyCandidate("tsunami", $"tsunami:{A2sTsunamiId(ev)}",
             section.Title, section.Body, 0, section.Level);

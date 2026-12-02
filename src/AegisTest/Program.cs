@@ -360,6 +360,10 @@ try
     {
         OriginTime = "2026/11/26 09:00:00", HypoName = "x", IsCancel = true,
     }).EndsWith("-cancel"), "eew identity key cancel");
+    // 📳 長周期地震動階級は震度階級とは別の尺度で、素の整数のまま出す
+    Check(Data.LgClassLabel(3) == "階級3" && Data.LgRangeLabel(2, 3) == "階級2〜3"
+        && Data.LgRangeLabel(3, null) == "階級3" && Data.LgRangeLabel(3, 3) == "階級3",
+        "lg labels are plain integers");
     Check(Data.EewScaleRangeText(40, 99) == "4程度以上", "eew scale range or-more");
     Check(Data.EewScaleRangeText(45, 50) == "5弱〜5強", "eew scale range");
     Check(Data.EewScaleRangeText(40, 40) == "4", "eew scale range single");
@@ -730,7 +734,7 @@ try
     string a2sOrigin = Fmt(a2sNow.AddSeconds(-30));
     string a2sAnnounced = Fmt(a2sNow.AddSeconds(-20));
     string a2sArrival = Fmt(a2sNow.AddSeconds(40));
-    const string a2sEewTemplate = """{"kind":"eew","key":"eew-ORIGIN@36.0,139.0","baseKey":"eew-ORIGIN@36.0,139.0","source":"wolfx-ws","sources":["wolfx-ws"],"receivedAt":"2026-11-26T00:00:10.000Z","updatedAt":"2026-11-26T00:00:20.000Z","time":"ANNOUNCED","originTime":"ORIGIN","cancel":false,"isWarn":true,"isFinal":true,"serial":3,"eventId":"20261126000123","isAssumption":false,"hypocenter":"群馬県南部","estScale":45,"estMagnitude":5.2,"prefs":["群馬県","埼玉県"],"lat":36.0,"lon":139.0,"depthKm":10,"areaArrivals":[{"pref":"群馬県","arrivalTime":"ARRIVAL"}],"areaScales":[{"pref":"群馬県","name":"群馬県南部","scale":45,"scaleTo":50},{"pref":"埼玉県","name":"埼玉県南部","scale":40,"scaleTo":99}]}""";
+    const string a2sEewTemplate = """{"kind":"eew","key":"eew-ORIGIN@36.0,139.0","baseKey":"eew-ORIGIN@36.0,139.0","source":"wolfx-ws","sources":["wolfx-ws"],"receivedAt":"2026-11-26T00:00:10.000Z","updatedAt":"2026-11-26T00:00:20.000Z","time":"ANNOUNCED","originTime":"ORIGIN","cancel":false,"isWarn":true,"isFinal":true,"serial":3,"eventId":"20261126000123","isAssumption":false,"hypocenter":"群馬県南部","estScale":45,"estMagnitude":5.2,"prefs":["群馬県","埼玉県"],"lat":36.0,"lon":139.0,"depthKm":10,"areaArrivals":[{"pref":"群馬県","arrivalTime":"ARRIVAL"}],"areaScales":[{"pref":"群馬県","name":"群馬県南部","scale":45,"scaleTo":50,"lgFrom":2,"lgTo":3},{"pref":"埼玉県","name":"埼玉県南部","scale":40,"scaleTo":99}],"lgForecast":{"from":2,"to":3}}""";
     string a2sEewJson = a2sEewTemplate.Replace("ORIGIN", a2sOrigin)
         .Replace("ANNOUNCED", a2sAnnounced).Replace("ARRIVAL", a2sArrival);
 
@@ -775,6 +779,18 @@ try
         Check(a2sQuake.Detail.Contains("発表: 11/19 06:42"), "a2s quake detail shows announced time");
         Check(Data.QuakeCandidates(new List<Quake> { a2sQuake })[0].Id == "quake:2026/11/19 06:41:00:群馬県南部",
             "a2s quake notify id");
+        // 📳 長周期地震動の観測情報 (lg) が無い地震では出ない
+        Check(!a2sQuake.Detail.Contains("長周期"), "a2s quake without lg has no lg text");
+        var a2sQuakeLg = JsonNode.Parse(a2sQuakeJson)!;
+        a2sQuakeLg["lg"] = JsonNode.Parse("""{"maxLgInt":3,"category":1,"areas":[{"pref":"群馬県","name":"群馬県南部","maxLgInt":3},{"pref":"埼玉県","name":"埼玉県南部","maxLgInt":2}],"stations":[{"name":"高崎","lgInt":3}]}""");
+        var a2sQuakeLgConverted = Data.A2sQuakeToQuake(Data.ParseA2sEvent(a2sQuakeLg)!)!;
+        Check(a2sQuakeLgConverted.Detail.Contains("最大長周期地震動 階級3"), "a2s quake lg max in detail");
+        Check(a2sQuakeLgConverted.Detail.Contains("各地の長周期地震動: 群馬県南部 階級3 / 埼玉県南部 階級2"),
+            "a2s quake lg areas in detail");
+        var a2sQuakeLgNull = JsonNode.Parse(a2sQuakeJson)!;
+        a2sQuakeLgNull["lg"] = null;
+        Check(!Data.A2sQuakeToQuake(Data.ParseA2sEvent(a2sQuakeLgNull)!)!.Detail.Contains("長周期"),
+            "a2s quake null lg is unknown");
         var a2sDepthNull = JsonNode.Parse(a2sQuakeJson)!;
         a2sDepthNull["depthKm"] = null;
         Check(Data.A2sQuakeToQuake(Data.ParseA2sEvent(a2sDepthNull)!)!.Detail.Contains("深さ不明"),
@@ -811,6 +827,27 @@ try
         Check(a2sEew.Areas.Count == 2 && a2sEew.Areas[0].ScaleFrom == 45 && a2sEew.Areas[0].ScaleTo == 50
             && a2sEew.Areas[0].ArrivalTime is not null && a2sEew.Areas[1].ScaleTo == 99,
             "a2s eew areas with arrivals and scaleTo");
+        // 📳 予想長周期地震動階級 (DMDSS 由来): イベント最大と区域別を
+        // 震度とは別の素の整数のまま保持・表示する
+        Check(a2sEew.LgForecast is { } a2sLgf && a2sLgf.From == 2 && a2sLgf.To == 3,
+            "a2s eew lgForecast parsed");
+        Check(a2sEew.Areas[0].LgFrom == 2 && a2sEew.Areas[0].LgTo == 3
+            && a2sEew.Areas[1].LgFrom is null && a2sEew.Areas[1].LgTo is null,
+            "a2s eew area lg parsed, absent stays null");
+        Check(Data.EewBaseBody(a2sEew).Contains("予想長周期地震動: 階級2〜3"), "a2s eew lg in body");
+        Check(Data.EewRegionalEstimateText(a2sEew.Areas)
+            .Contains("群馬県南部 震度5弱〜5強（長周期 階級2〜3）"), "a2s eew area lg in regional text");
+        Check(!Data.EewRegionalEstimateText(a2sEew.Areas).Contains("埼玉県南部 震度4程度以上（長周期"),
+            "a2s eew area without lg has no lg suffix");
+        var a2sEewNoLg = JsonNode.Parse(a2sEewJson)!;
+        a2sEewNoLg.AsObject().Remove("lgForecast");
+        var a2sEewNoLgInfo = Data.A2sEewToInfo(Data.ParseA2sEvent(a2sEewNoLg)!)!;
+        Check(a2sEewNoLgInfo.LgForecast is null
+            && !Data.EewBaseBody(a2sEewNoLgInfo).Contains("長周期"), "a2s eew without lgForecast");
+        var a2sEewNullLg = JsonNode.Parse(a2sEewJson)!;
+        a2sEewNullLg["lgForecast"] = null;
+        Check(Data.A2sEewToInfo(Data.ParseA2sEvent(a2sEewNullLg)!)!.LgForecast is null,
+            "a2s eew null lgForecast is unknown");
         Check(Data.EewIdentityKey(a2sEew) == "eew-" + a2sOrigin + "@36.0,139.0",
             "a2s eew identity key matches baseKey");
         var a2sLocalArea = Data.SelectEewArea(a2sEew, Data.Takasaki);
@@ -838,6 +875,25 @@ try
         ((JsonArray)a2sTsunamiVal["areas"]!)[0]!["maxHeightLabel"] = null;
         Check(Data.A2sTsunamiSection(Data.ParseA2sEvent(a2sTsunamiVal)!)!.Body.Contains("予想 3m"),
             "a2s tsunami maxHeightValue fallback label");
+        // 🌊 観測値 (沿岸 VTSE51 / 沖合 VTSE52): 地点・高さ・観測時刻を
+        // 出し、沖合はその旨を明示する。数値化できない高さは原文ラベル
+        Check(!a2sTsunamiSec!.Body.Contains("観測値:"), "a2s tsunami without observations has none");
+        var a2sTsunamiObs = JsonNode.Parse(a2sTsunamiJson)!;
+        a2sTsunamiObs["observations"] = JsonNode.Parse("""[{"station":"石巻","observedAt":"2026/11/26 09:25","height":0.5,"heightLabel":"0.5m","offshore":false},{"station":"沖合GPS波浪計","observedAt":"2026/11/26 09:20","height":null,"heightLabel":"微弱","offshore":true}]""");
+        var a2sTsunamiObsSec = Data.A2sTsunamiSection(Data.ParseA2sEvent(a2sTsunamiObs)!)!;
+        Check(a2sTsunamiObsSec.Body.Contains("観測値:")
+            && a2sTsunamiObsSec.Body.Contains("石巻（沿岸）: 0.5m / 2026/11/26 09:25")
+            && a2sTsunamiObsSec.Body.Contains("沖合GPS波浪計（沖合）: 微弱 / 2026/11/26 09:20"),
+            "a2s tsunami observations in section");
+        // 観測情報だけ (予報区域なし) のイベントも落とさず表示・通知する
+        var a2sTsunamiObsOnly = JsonNode.Parse(a2sTsunamiJson)!;
+        ((JsonArray)a2sTsunamiObsOnly["areas"]!).Clear();
+        a2sTsunamiObsOnly["observations"] = JsonNode.Parse("""[{"station":"石巻","observedAt":"2026/11/26 09:25","height":0.5,"heightLabel":"0.5m","offshore":false}]""");
+        var a2sTsunamiObsOnlyEv = Data.ParseA2sEvent(a2sTsunamiObsOnly)!;
+        Check(Data.A2sTsunamiSection(a2sTsunamiObsOnlyEv)!.Body.Contains("石巻（沿岸）: 0.5m"),
+            "a2s tsunami observation-only section");
+        Check(Data.A2sTsunamiCandidate(a2sTsunamiObsOnlyEv) is not null,
+            "a2s tsunami observation-only candidate");
 
         // 無効時の不変
         Data.A2sEnabled = false;
@@ -1008,7 +1064,7 @@ try
         }
 
         // ----------------------------------------
-        // 📢 汎用種別 (段階 4): 10種別の検証・変換・色・時刻・出典
+        // 📢 汎用種別 (段階 4 + 対象拡大): 13種別の検証・変換・色・時刻・出典
         // ----------------------------------------
         const string floodJson = """{"kind":"flood","key":"flood:熊本地方気象台:白川:白川下流","source":"jma-xml","sources":["jma-xml"],"receivedAt":"2026-11-26T01:00:05.000Z","updatedAt":"2026-11-26T01:00:05.000Z","office":"熊本地方気象台 熊本河川国道事務所","river":"白川","rivers":["白川"],"area":"白川下流","category":"氾濫危険情報","categoryCode":"40","severity":4,"cancelled":false,"reportDatetime":"2026-11-26T10:00:00+09:00","time":"2026-11-26T10:00:00+09:00","title":"白川氾濫危険情報","headline":"白川の代継橋水位観測所では、氾濫危険水位に到達しました","text":"今後の洪水予報に注意してください","stations":[{"name":"代継橋","waterLevel":"3.21","condition":"上昇"}]}""";
         const string sedimentJson = """{"kind":"sediment","key":"sediment:石川県:輪島市","source":"jma-xml","sources":["jma-xml"],"receivedAt":"2026-11-26T01:00:05.000Z","updatedAt":"2026-11-26T01:00:05.000Z","prefName":"石川県","cityName":"輪島市","cityCode":"1720400","reportDatetime":"2026-11-26T10:00:00+09:00","time":"2026-11-26T10:00:00+09:00","headline":"輪島市に土砂災害警戒情報が発表されました","released":false}""";
@@ -1036,15 +1092,30 @@ try
                 + "],\"totalHouseholds\":1200,\"totalPeople\":2400,\"official\":"
                 + (official ? "true" : "false") + ",\"sourceUrl\":\"https://example.test/evac\"}";
         }
+        const string quakeAdvisoryJson = """{"kind":"quake-advisory","key":"quake-advisory:気象庁:2026-11-26T10:00:00+09:00","source":"jma-xml","sources":["jma-xml"],"receivedAt":"2026-11-26T01:00:05.000Z","updatedAt":"2026-11-26T01:00:05.000Z","category":"nankai-temporary","keyword":"巨大地震注意","office":"気象庁","title":"南海トラフ地震臨時情報（巨大地震注意）","headline":"南海トラフ地震臨時情報（巨大地震注意）が発表されました","text":"今後の政府や自治体などからの情報に注意してください","reportDatetime":"2026-11-26T10:00:00+09:00","time":"2026-11-26T10:00:00+09:00"}""";
+        const string weatherInfoJson = """{"kind":"weather-info","key":"weather-info:福岡管区気象台:2026-11-26T10:00:00+09:00","source":"jma-xml","sources":["jma-xml"],"receivedAt":"2026-11-26T01:00:05.000Z","updatedAt":"2026-11-26T01:00:05.000Z","office":"福岡管区気象台","title":"大雨に関する福岡県気象情報","category":"大雨","areas":["福岡県"],"reportDatetime":"2026-11-26T10:00:00+09:00","time":"2026-11-26T10:00:00+09:00","headline":"福岡県では、大雨が続いています","text":"土砂災害に警戒してください"}""";
+        const string powerOutageJson = """{"kind":"power-outage","key":"power-outage:tepco-pg:13","source":"power-outage","sources":["power-outage"],"receivedAt":"2026-11-26T01:05:05.000Z","updatedAt":"2026-11-26T01:05:05.000Z","utilityId":"tepco-pg","utilityName":"東京電力パワーグリッド","prefCode":"13","prefName":"東京都","status":"ongoing","municipalities":[{"name":"世田谷区","households":1200,"householdsLabel":"約1,200軒","lessThan":false,"districts":[{"name":"三軒茶屋","households":300,"householdsLabel":"約300軒","lessThan":false}]},{"name":"目黒区","households":null,"householdsLabel":"","lessThan":false}],"totalHouseholds":1200,"totalHouseholdsLabel":"約1,200軒","reportedAt":"2026-11-26T10:05:00+09:00","time":"2026-11-26T10:05:00+09:00","sourceUrl":"https://example.test/tepco-outage","transition":"occurred"}""";
+        string PowerOutageRecoveredJson()
+        {
+            var node = JsonNode.Parse(powerOutageJson)!;
+            node["status"] = "recovered";
+            node["municipalities"] = new JsonArray();
+            node["totalHouseholds"] = 0;
+            node["totalHouseholdsLabel"] = "";
+            node.AsObject().Remove("transition");
+            return node.ToJsonString();
+        }
         var genericJsons = new Dictionary<string, string>
         {
             ["flood"] = floodJson, ["sediment"] = sedimentJson, ["tornado"] = tornadoJson,
             ["record-rain"] = recordRainJson, ["linear-rain"] = linearRainJson,
             ["volcano"] = volcanoJson, ["river"] = riverJson, ["dam"] = damJson,
             ["heat"] = heatJson, ["evacuation"] = EvacJson(3, 4, true),
+            ["quake-advisory"] = quakeAdvisoryJson, ["weather-info"] = weatherInfoJson,
+            ["power-outage"] = powerOutageJson,
         };
 
-        // 検証: 10種別すべてが受理され、必須欠落は落ちる
+        // 検証: 13種別すべてが受理され、必須欠落は落ちる
         foreach (var (kind, json) in genericJsons)
         {
             var parsed = Data.ParseA2sEvent(JsonNode.Parse(json));
@@ -1055,8 +1126,14 @@ try
             "generic parse flood missing fields rejected");
         Check(Data.ParseA2sEvent(JsonNode.Parse("""{"kind":"river","key":"k","stationCode":"1","stationName":"x","levelState":"平常","stateSeverity":0}""")) is null,
             "generic parse river missing observedAt rejected");
-        Check(Data.A2sEventKinds.Count == 15 && Data.A2sEventKinds.Distinct().Count() == 15,
-            "generic kind canon has 15 kinds");
+        Check(Data.ParseA2sEvent(JsonNode.Parse("""{"kind":"quake-advisory","key":"k","category":"nankai-temporary","office":"気象庁"}""")) is null,
+            "generic parse quake-advisory missing fields rejected");
+        Check(Data.ParseA2sEvent(JsonNode.Parse("""{"kind":"weather-info","key":"k","office":"x","title":"t","category":"大雨"}""")) is null,
+            "generic parse weather-info missing areas rejected");
+        Check(Data.ParseA2sEvent(JsonNode.Parse("""{"kind":"power-outage","key":"k","utilityId":"tepco-pg","utilityName":"x","prefCode":"13","prefName":"東京都","status":"ongoing"}""")) is null,
+            "generic parse power-outage missing municipalities rejected");
+        Check(Data.A2sEventKinds.Count == 18 && Data.A2sEventKinds.Distinct().Count() == 18,
+            "generic kind canon has 18 kinds");
 
         // 変換: タイトル・色・時刻ラベル・出典
         var floodG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(floodJson))!)!;
@@ -1125,10 +1202,59 @@ try
         var evacLiftedG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(EvacJson(0, null, true, "lifted")))!)!;
         Check(evacLiftedG.Title.StartsWith("避難情報 解除") && evacLiftedG.Level == "ok",
             "generic evacuation lifted title and level");
+        // 🌏 地震関連の臨時・解説情報: 系統名・キーワード・色
+        var qaG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(quakeAdvisoryJson))!)!;
+        Check(qaG.Title == "南海トラフ地震臨時情報（巨大地震注意）" && qaG.ColorHex == "#ef6c00"
+            && qaG.Level == "warn", "generic quake-advisory title and keyword color");
+        Check(qaG.Meta.Contains("種別: 南海トラフ地震臨時情報") && qaG.Meta.Contains("キーワード: 巨大地震注意")
+            && qaG.TimeText.StartsWith("発表時刻:") && qaG.SourceText.Contains("気象庁"),
+            "generic quake-advisory meta and announced time");
+        Check(Data.QuakeAdvisoryCategoryLabel("nankai-commentary") == "南海トラフ地震関連解説情報"
+            && Data.QuakeAdvisoryCategoryLabel("hokkaido-sanriku") == "北海道・三陸沖後発地震注意情報"
+            && Data.QuakeAdvisoryCategoryLabel("unknown") == "地震関連情報",
+            "generic quake-advisory category labels");
+        Check(Data.QuakeAdvisoryColorHex("nankai-temporary", "巨大地震警戒") == "#d32f2f"
+            && Data.QuakeAdvisoryColorHex("nankai-temporary", "調査終了") == "#43a047"
+            && Data.QuakeAdvisoryColorHex("hokkaido-sanriku", null) == "#ef6c00"
+            && Data.QuakeAdvisoryColorHex("nankai-commentary", null) == "#42a5f5",
+            "generic quake-advisory color ladder");
+        // 🌦️ 気象情報: 分類色・対象地域
+        var wiG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(weatherInfoJson))!)!;
+        Check(wiG.Title == "大雨に関する福岡県気象情報" && wiG.ColorHex == "#5e35b1"
+            && wiG.Meta.Contains("分類: 大雨") && wiG.Meta.Contains("対象地域: 福岡県")
+            && wiG.TimeText.StartsWith("発表時刻:"), "generic weather-info title color meta");
+        Check(Data.WeatherInfoColorHex("台風") == "#d32f2f" && Data.WeatherInfoColorHex("高温") == "#ef6c00"
+            && Data.WeatherInfoColorHex("大雪・暴風雪") == "#42a5f5"
+            && Data.WeatherInfoColorHex("その他") == "#78909c", "generic weather-info color ladder");
+        // 🔌 停電情報: 市区町村・地区別・合計・遷移・出典時点・事業者出典
+        var poG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(powerOutageJson))!)!;
+        Check(poG.Title == "停電情報 東京都" && poG.ColorHex == "#ef6c00" && poG.Level == "warn",
+            "generic power-outage title and color");
+        Check(poG.Meta.Contains("事業者: 東京電力パワーグリッド")
+            && poG.Meta.Contains("停電戸数（合計）: 約1,200軒") && poG.Meta.Contains("状況: 新規発生"),
+            "generic power-outage meta utility total transition");
+        Check(poG.Lines.Exists(l => l.Contains("停電中の市区町村（2件）")
+                && l.Contains("世田谷区: 約1,200軒") && l.Contains("地区別: 三軒茶屋 約300軒")
+                && l.Contains("目黒区")),
+            "generic power-outage municipalities with districts");
+        Check(poG.TimeText == "出典時点: 2026-11-26T10:05:00+09:00"
+            && poG.SourceText.Contains("東京電力パワーグリッド 停電情報"),
+            "generic power-outage reported-at label and utility source");
+        Check(Data.PowerOutageColorHex("ongoing", 10000) == "#d32f2f"
+            && Data.PowerOutageColorHex("ongoing", null) == "#ef6c00"
+            && Data.PowerOutageColorHex("recovered", 50000) == "#43a047",
+            "generic power-outage color ladder");
+        Check(Data.PowerOutageTransitionLabel("grew") == "停電戸数が増加"
+            && Data.PowerOutageTransitionLabel("recovered") == "全復旧"
+            && Data.PowerOutageTransitionLabel(null) == "", "generic power-outage transition labels");
+        var poRecoveredG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(PowerOutageRecoveredJson()))!)!;
+        Check(poRecoveredG.Title == "停電復旧 東京都" && poRecoveredG.Level == "ok"
+            && poRecoveredG.Lines.Exists(l => l.Contains("県内の停電は復旧しました")),
+            "generic power-outage recovered title and level");
         Check(Data.A2sGenericEvent(a2sQuakeEv!) is null && Data.A2sGenericSection(a2sQuakeEv!) is null,
             "generic converter ignores dedicated kinds");
 
-        // 無言で落とさない: 全15種別を流して保持・表示・通知まで通す
+        // 無言で落とさない: 全18種別を流して保持・表示・通知まで通す
         Data.ClearA2sState();
         var allJson = "{\"events\":[" + string.Join(",", new[]
         {
@@ -1137,33 +1263,39 @@ try
             TcJson("\"・台風第21号\""),
             floodJson, sedimentJson, tornadoJson, recordRainJson, linearRainJson,
             volcanoJson, riverJson, damJson, heatJson, EvacJson(3, 4, true),
+            quakeAdvisoryJson, weatherInfoJson, powerOutageJson,
         }) + "]}";
         var allEvents = Data.ParseA2sEvents(JsonNode.Parse(allJson));
-        Check(allEvents.Count == 15
+        Check(allEvents.Count == 18
             && Data.A2sEventKinds.All(k => allEvents.Exists(e => e.Kind == k)),
-            "generic pipeline parses all 15 kinds");
+            "generic pipeline parses all 18 kinds");
         Check(allEvents.All(e => Data.NoteA2sEvent(e, replay: false) == Data.A2sAcceptResult.New),
-            "generic pipeline stores all 15 kinds");
-        Check(Data.A2sGenericSectionsSnapshot().Count == 10,
-            "generic pipeline renders all 10 generic kinds");
+            "generic pipeline stores all 18 kinds");
+        Check(Data.A2sGenericSectionsSnapshot().Count == 13,
+            "generic pipeline renders all 13 generic kinds");
         var genericCands = Data.A2sGenericCandidatesSnapshot();
-        Check(genericCands.Count == 10
+        Check(genericCands.Count == 13
             && genericCands.All(c => Data.ShouldNotify(c, 30, false)),
-            "generic pipeline notifies all 10 generic kinds");
+            "generic pipeline notifies all 13 generic kinds");
         Check(genericCands.All(c => c.Id.StartsWith($"generic:{c.Kind}:")),
             "generic candidate ids are kind-scoped");
-        // 解除は保持から外れる (土砂・避難)
+        // 解除は保持から外れる (土砂・避難・停電復旧)
         var sedimentRel = JsonNode.Parse(sedimentJson)!;
         sedimentRel["released"] = true;
         sedimentRel["updatedAt"] = "2026-11-26T02:00:05.000Z";
         Check(Data.NoteA2sEvent(Data.ParseA2sEvent(sedimentRel)!, replay: false) == Data.A2sAcceptResult.Updated
-            && Data.A2sGenericSectionsSnapshot().Count == 9,
+            && Data.A2sGenericSectionsSnapshot().Count == 12,
             "generic sediment released removed from store");
         var evacLifted = JsonNode.Parse(EvacJson(3, 4, true, "lifted"))!;
         evacLifted["updatedAt"] = "2026-11-26T02:00:05.000Z";
         Check(Data.NoteA2sEvent(Data.ParseA2sEvent(evacLifted)!, replay: false) == Data.A2sAcceptResult.Updated
-            && Data.A2sGenericSectionsSnapshot().Count == 8,
+            && Data.A2sGenericSectionsSnapshot().Count == 11,
             "generic evacuation lifted removed from store");
+        var poRecovered = JsonNode.Parse(PowerOutageRecoveredJson())!;
+        poRecovered["updatedAt"] = "2026-11-26T02:00:05.000Z";
+        Check(Data.NoteA2sEvent(Data.ParseA2sEvent(poRecovered)!, replay: false) == Data.A2sAcceptResult.Updated
+            && Data.A2sGenericSectionsSnapshot().Count == 10,
+            "generic power-outage recovered removed from store");
         // 再生 (初期同期) 由来の汎用候補も抑制される
         Data.ClearA2sState();
         var floodEv = Data.ParseA2sEvent(JsonNode.Parse(floodJson))!;
@@ -1173,6 +1305,10 @@ try
         Check(A2sStreamClient.ParseFrameEvent(new A2sSseFrame("flood", floodJson))?.Kind == "flood"
             && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("evacuation", EvacJson(1, 4, true)))?.Kind == "evacuation",
             "generic sse frames accepted");
+        Check(A2sStreamClient.ParseFrameEvent(new A2sSseFrame("quake-advisory", quakeAdvisoryJson))?.Kind == "quake-advisory"
+            && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("weather-info", weatherInfoJson))?.Kind == "weather-info"
+            && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("power-outage", powerOutageJson))?.Kind == "power-outage",
+            "generic sse frames accepted for expanded kinds");
         Data.ClearA2sState();
 
         // ----------------------------------------

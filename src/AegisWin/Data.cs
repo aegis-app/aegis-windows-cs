@@ -16,7 +16,7 @@ namespace AegisWin;
 //   Data.Features.cs … レーダー・ニュース・都道府県マスタ
 //   Data.DiagNotify.cs … 接続診断と通知候補
 //   Data.A2s.cs      … A.A.S (Aegis Alert System) 連携
-//   Data.Generic.cs  … 汎用種別 (10種別) のラベル・色の表と表示モデル
+//   Data.Generic.cs  … 汎用種別 (13種別) のラベル・色の表と表示モデル
 // GUI (MainForm) はこの層だけを呼ぶ。ロジックは GUI 非依存に保ち、
 // AegisTest から単体テストできるようにしている。
 

@@ -29,6 +29,26 @@ public static partial class Data
         _ => "7",
     };
 
+    // ----------------------------------------
+    // 📳 長周期地震動階級 (震度階級とは別の尺度、1〜4 の素の整数。
+    // 震度のラベル表は使わず素の整数のまま出す。Bot の lg.ts が正)
+    // ----------------------------------------
+    /// <summary>長周期地震動階級1件の表示 (例: 階級3)</summary>
+    public static string LgClassLabel(int lgInt) => $"階級{lgInt}";
+
+    /// <summary>長周期地震動階級の範囲表示 (例: 階級2〜3、
+    /// 単一値・上限なしなら階級3)</summary>
+    public static string LgRangeLabel(int from, int? to)
+        => to is null || to == from ? LgClassLabel(from) : $"階級{from}〜{to}";
+
+    /// <summary>地震の長周期地震動の観測情報 (VXSE62 由来)。
+    /// Areas は都道府県・区域ごとの最大階級、Stations は観測点ごと
+    /// の階級 (パイプラインでは保持するが個別表示はしない。
+    /// DESIGN.md の判断記録参照)</summary>
+    public sealed record QuakeLg(int MaxLgInt, int? Category,
+        List<(string Pref, string Name, int MaxLgInt)> Areas,
+        List<(string Name, int LgInt)> Stations);
+
     /// <summary>深刻度を震度とマグニチュードから判定する</summary>
     public static string SeverityOf(int scale, double? mag)
     {
@@ -74,6 +94,8 @@ public static partial class Data
         public string? TsunamiText { get; set; }
         public string? TopPoint { get; set; }
         public bool TopPointIsArea { get; set; }
+        /// <summary>長周期地震動の観測情報 (DMDSS 経路だけが持つ)</summary>
+        public QuakeLg? Lg { get; set; }
         /// <summary>寄与した全経路 (出典行の機関名の材料。段階 5 追補 G-2)</summary>
         public List<string> Sources { get; } = new();
         public List<QuakePoint> Points { get; } = new();
@@ -144,10 +166,15 @@ public static partial class Data
         foreach (var p in points)
             prefMax[p.Pref] = Math.Max(prefMax.GetValueOrDefault(p.Pref), p.Scale);
 
+        // 📳 長周期地震動の観測情報は粘着保持する (ハブの統合規則と
+        // 同じく、持たない続報で消さない)。優先順位の高い電文から
+        // 最初に値が入ったものを採る
+        var lg = ordered.Select(t => t.Lg).FirstOrDefault(l => l is not null);
+
         // 📡 出典は統合された全電文の経路の和集合から決める
         var sources = ordered.SelectMany(t => t.Sources).Distinct().ToList();
         string detail = BuildQuakeDetail(head, hypo, mag, depth, maxScale,
-            tsunami.TsunamiKind, tsunami.TsunamiText, points, prefMax, sources);
+            tsunami.TsunamiKind, tsunami.TsunamiText, points, prefMax, sources, lg);
         string observation = BuildObservationSummary(points, maxScale);
         return new Quake(hypo, detail, SeverityOf(maxScale, mag), maxScale,
             coord?.Lat ?? 0, coord?.Lon ?? 0, head.Time, observation);
@@ -155,7 +182,8 @@ public static partial class Data
 
     private static string BuildQuakeDetail(QuakeTelegram head, string hypo, double? mag, int? depth,
         int maxScale, string? tsunamiKind, string? tsunamiText,
-        List<QuakePoint> points, Dictionary<string, int> prefMax, List<string> sources)
+        List<QuakePoint> points, Dictionary<string, int> prefMax, List<string> sources,
+        QuakeLg? lg = null)
     {
         var parts = new List<string>();
 
@@ -205,10 +233,29 @@ public static partial class Data
                 parts.Add($"{prefName}内の最大震度 {ScaleToStr(ps)}");
         }
 
+        // 📳 長周期地震動の観測 (VXSE62 由来がある場合のみ)。
+        // 最大階級は本文行へ、区域別は Bot と同じく階級降順の
+        // 先頭10区域 + 「ほかN区域」で別行にする
+        string? lgLine = null;
+        if (lg is not null)
+        {
+            parts.Add($"最大長周期地震動 {LgClassLabel(lg.MaxLgInt)}");
+            if (lg.Areas.Count > 0)
+            {
+                var lgAreas = lg.Areas.OrderByDescending(a => a.MaxLgInt).Take(10).ToList();
+                int rest = lg.Areas.Count - lgAreas.Count;
+                lgLine = "各地の長周期地震動: " + string.Join(" / ",
+                    lgAreas.Select(a => $"{a.Name} {LgClassLabel(a.MaxLgInt)}"))
+                    + (rest > 0 ? $" ほか{rest}区域" : "");
+            }
+        }
+
         // 📡 出典行: 汎用種別と同じくイベントごとの出典を末尾に
         // 付ける (段階 5 追補 G-2)。国外地震は経路から実際の
         // 提供機関を名指しする (Data.Attribution)
-        return string.Join(" / ", parts) + "\n" + QuakeAttributionLine(head.Foreign, sources);
+        string detail = string.Join(" / ", parts);
+        if (lgLine is not null) detail += "\n" + lgLine;
+        return detail + "\n" + QuakeAttributionLine(head.Foreign, sources);
     }
 
     /// <summary>地点に対応する市区町村名。固定地点は決め打ちし、追加地点は
@@ -263,16 +310,26 @@ public static partial class Data
     public sealed record TsunamiArea(string Name, string Grade, string? HeightLabel,
         string? ArrivalLabel, string? Condition);
 
+    /// <summary>津波の観測値1件 (沿岸の験潮所・港 / 沖合の GPS 波浪計。
+    /// Height は m、数値が読めなければ null で HeightLabel が原文)</summary>
+    public sealed record TsunamiObservation(string Station, string ObservedAt,
+        double? Height, string HeightLabel, bool Offshore);
+
     /// <summary>津波情報1件ぶん (解除は Cancelled = true)</summary>
     public sealed class TsunamiInfo
     {
         public bool Cancelled { get; set; }
         public string Time { get; set; } = "";
         public List<TsunamiArea> Areas { get; } = new();
+        public List<TsunamiObservation> Observations { get; } = new();
     }
 
     /// <summary>一度に表示する津波区域の上限 (超過分は「ほかN区域」)</summary>
     public const int TsunamiMaxAreas = 12;
+
+    /// <summary>一度に表示する津波観測値の上限 (Bot と同じ15件、
+    /// 超過分は「ほかN地点」)</summary>
+    public const int TsunamiMaxObservations = 15;
 
     /// <summary>津波グレードの優先順位</summary>
     public static int TsunamiGradeRank(string? grade) => grade switch
@@ -323,13 +380,19 @@ public static partial class Data
             return new Section(title,
                 "津波警報・注意報はすべて解除されました。" + AnnouncedSuffix(info.Time)
                 + "\n" + TsunamiAttributionLine, "ok");
-        if (info.Areas.Count == 0)
+        if (info.Areas.Count == 0 && info.Observations.Count == 0)
             return new Section(title, "現在、津波警報・注意報は発表されていません。", "ok");
 
-        int topRank = info.Areas.Max(a => TsunamiGradeRank(a.Grade));
+        int topRank = info.Areas.Count > 0 ? info.Areas.Max(a => TsunamiGradeRank(a.Grade)) : 0;
         string level = topRank >= 2 ? "danger" : topRank == 1 ? "warn" : "info";
         var lines = new List<string>();
-        if (topRank >= 2)
+        if (info.Areas.Count == 0)
+        {
+            // 🌊 観測情報だけのイベント (予報区域なし) でも観測値を
+            // 落とさず出す。行動喚起は区域のグレードがあるときだけ
+            lines.Add("🔵 津波の観測情報が発表されています。");
+        }
+        else if (topRank >= 2)
             lines.Add("🔴 津波警報が発表されています。今すぐ高台や避難ビルなど安全な場所へ避難してください。");
         else if (topRank == 1)
             lines.Add("🟠 津波注意報が発表されています。海から上がって、岸から離れてください。");
@@ -358,6 +421,20 @@ public static partial class Data
         }
         int rest = info.Areas.Count - shown;
         if (rest > 0) lines.Add($"ほか{rest}区域");
+
+        // 🌊 観測値 (沿岸・沖合の観測情報がある場合のみ)。地点・
+        // 高さ・観測時刻を出し、沖合観測はその旨を明示する (Bot の作法)
+        if (info.Observations.Count > 0)
+        {
+            lines.Add("観測値:");
+            foreach (var obs in info.Observations.Take(TsunamiMaxObservations))
+            {
+                string place = obs.Offshore ? $"{obs.Station}（沖合）" : $"{obs.Station}（沿岸）";
+                lines.Add($"{place}: {obs.HeightLabel} / {obs.ObservedAt}");
+            }
+            int obsRest = info.Observations.Count - TsunamiMaxObservations;
+            if (obsRest > 0) lines.Add($"ほか{obsRest}地点");
+        }
 
         // 📡 出典行: 汎用種別と同じくイベントごとの出典を末尾に
         // 付ける (段階 5 追補 G-2)。発表なしのセクションには付けない
