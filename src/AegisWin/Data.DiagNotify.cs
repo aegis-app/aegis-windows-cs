@@ -70,7 +70,7 @@ public static partial class Data
         results.Add(await ProbeAsync("気象庁ナウキャスト（レーダー）", async () =>
             await FetchAsync("https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N1.json", acceptJson: true)));
         results.Add(await ProbeAsync("NHK RSS（ニュース）", async () =>
-            await FetchAsync("https://www.nhk.or.jp/rss/news/cat0.xml")));
+            await FetchAsync(NhkRssFeedUrls[0])));
         return results;
     }
 

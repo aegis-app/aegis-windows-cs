@@ -502,6 +502,41 @@ try
     Check(Data.RadarFrameAgeText(jmaNow.AddMinutes(-5), jmaNow) == "約5分前の観測", "radar age text");
     Check(Data.RadarFrameAgeText(jmaNow.AddMinutes(-25), jmaNow).Contains("古い観測です"),
         "radar age stale note");
+    // フレーム選択: 配列の並び順に頼らず、実況 (basetime == validtime) の
+    // うち validtime 最大のものを選ぶ。先頭は予測フレーム (basetime !=
+    // validtime で validtime が最大)、末尾は最古の実況 — どちらも選ばない
+    var targetTimes = Data.ParseJson("""
+        [
+          {"basetime":"20261202050000","validtime":"20261202060000"},
+          {"basetime":"20261202050000","validtime":"20261202050000"},
+          {"basetime":"20261202045500","validtime":"20261202045500"},
+          {"basetime":"20261202045000","validtime":"20261202045000"}
+        ]
+        """);
+    var jmaFrame = Data.SelectJmaNowcastFrame(targetTimes);
+    Check(jmaFrame.Basetime == "20261202050000" && jmaFrame.Validtime == "20261202050000",
+        "jma frame selects newest actual not last element");
+    bool frameThrew = false;
+    try
+    {
+        Data.SelectJmaNowcastFrame(Data.ParseJson(
+            """[{"basetime":"20261202050000","validtime":"20261202060000"}]"""));
+    }
+    catch (InvalidOperationException) { frameThrew = true; }
+    Check(frameThrew, "jma frame rejects forecast-only list");
+    // validtime は 14 桁 UTC → JST 壁時計 (+9 時間)。12 桁や不正値は null
+    var vtParsed = Data.ParseJmaValidtime("20261202050000");
+    Check(vtParsed is not null && vtParsed.Value.Hour == 14 && vtParsed.Value.Minute == 0,
+        "jma validtime 14-digit utc to jst");
+    Check(Data.ParseJmaValidtime("202612020500") is null, "jma validtime rejects 12 digits");
+    Check(Data.ParseJmaValidtime("not-a-time") is null && Data.ParseJmaValidtime(null) is null,
+        "jma validtime rejects garbage");
+    // 鮮度表示: 解析した実フレーム時刻で新しい観測は小さい経過、
+    // 古い観測は警告文言になる (旧実装は常時「約0分前」だった)
+    Check(Data.RadarFrameAgeText(vtParsed!.Value, vtParsed.Value.AddMinutes(5)) == "約5分前の観測",
+        "jma frame age from parsed validtime fresh");
+    Check(Data.RadarFrameAgeText(vtParsed.Value, vtParsed.Value.AddMinutes(30)).Contains("古い観測です"),
+        "jma frame age from parsed validtime stale warns");
     // バイト取得: 404 は即失敗、5xx はリトライ
     int byteAttempts = 0;
     Data.FetchBytesAttemptOverride = (attempt, url) =>
@@ -550,6 +585,9 @@ try
         "news select dedupe + disaster first");
     Check(Data.IsDisasterNews("大雨警報が発表", "") && !Data.IsDisasterNews("通常の話題", "本文"),
         "news disaster keywords");
+    Check(Data.NhkRssFeedUrls.Length == 2
+        && Data.NhkRssFeedUrls.All(u => u.StartsWith("https://www3.nhk.or.jp/rss/news/")),
+        "nhk rss host is www3");
     Check(Data.DisasterKeywords.Length == 16, "news disaster keyword count");
     Check(Data.SummarizeText("<p>abc</p>  def") == "abc def", "summarize collapses whitespace");
     string longText = Data.SummarizeText(new string('あ', 100));
@@ -563,6 +601,13 @@ try
     Check(Data.Prefectures.Length == 47, "prefectures count 47");
     Check(Data.PrefNameByCode("100000") == "群馬県" && Data.PrefNameByCode("110000") == "埼玉県"
         && Data.PrefNameByCode("471000") == "沖縄県", "pref name by code");
+    // 代表予報区コードの例外3件 (家族標準) と、それ以外は XX0000 の原則
+    Check(Data.PrefNameByCode("016000") == "北海道", "pref hokkaido representative code 016000");
+    Check(Data.PrefNameByCode("460100") == "鹿児島県" && Data.PrefNameByCode("471000") == "沖縄県",
+        "pref exception codes kagoshima okinawa");
+    var prefExceptions = new[] { "北海道", "鹿児島県", "沖縄県" };
+    Check(Data.Prefectures.Where(p => !prefExceptions.Contains(p.Name))
+        .All(p => p.Code.EndsWith("0000")), "pref standard codes end with 0000");
     Check(Data.PrefNameByCode("999999") is null, "pref name unknown code");
 
     // ----------------------------------------
