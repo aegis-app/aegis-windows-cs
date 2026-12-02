@@ -572,6 +572,7 @@ public sealed partial class MainForm : Form
         }
         catch (Exception e)
         {
+            Log.Error("main", "更新に失敗しました", e);
             _statusLabel.Text = $"更新に失敗しました（{Data.FriendlyError(e)}）";
         }
         try { await LoadWeatherGridsAsync(); } catch (Exception) { }

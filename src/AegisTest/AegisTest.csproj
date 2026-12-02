@@ -22,6 +22,7 @@
     <Compile Include="..\AegisWin\Data.Generic.cs" Link="Data.Generic.cs" />
     <Compile Include="..\AegisWin\Data.Attribution.cs" Link="Data.Attribution.cs" />
     <Compile Include="..\AegisWin\A2sStream.cs" Link="A2sStream.cs" />
+    <Compile Include="..\AegisWin\Log.cs" Link="Log.cs" />
   </ItemGroup>
 
 </Project>

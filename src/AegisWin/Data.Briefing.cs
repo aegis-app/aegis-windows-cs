@@ -101,6 +101,7 @@ public static partial class Data
                 try { sections.Add(await WeatherSectionAsync(loc)); }
                 catch (Exception e)
                 {
+                    Log.Warn("briefing", $"{loc.Name}の天気を取得できませんでした", e);
                     sections.Add(new Section($"🌤 {loc.Name}の天気",
                         $"取得できませんでした（{FriendlyError(e)}）", "warn"));
                 }

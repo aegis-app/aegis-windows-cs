@@ -80,7 +80,7 @@ public static class SettingsStore
                 if (loaded is not null) return loaded;
             }
         }
-        catch (Exception) { /* 壊れた設定ファイルは初期値で起動する */ }
+        catch (Exception e) { Log.Warn("settings", "設定ファイルの読み込みに失敗しました（初期値で起動します）", e); }
         return new AppSettings();
     }
 
@@ -90,7 +90,7 @@ public static class SettingsStore
         {
             WriteAtomic(SettingsPath, JsonSerializer.Serialize(settings, JsonOpts));
         }
-        catch (Exception) { /* 保存失敗は致命的ではない */ }
+        catch (Exception e) { Log.Warn("settings", "設定の保存に失敗しました", e); }
     }
 
     /// <summary>ブリーフィングのキャッシュ (保存時刻とセクション一覧)</summary>
@@ -117,7 +117,7 @@ public static class SettingsStore
             };
             WriteAtomic(CachePath, JsonSerializer.Serialize(cache, JsonOpts));
         }
-        catch (Exception) { /* キャッシュ保存失敗は致命的ではない */ }
+        catch (Exception e) { Log.Warn("settings", "ブリーフィングキャッシュの保存に失敗しました", e); }
     }
 
     public static BriefingCache? LoadCache()
@@ -130,7 +130,7 @@ public static class SettingsStore
                 if (loaded is not null && loaded.Sections.Count > 0) return loaded;
             }
         }
-        catch (Exception) { /* 壊れたキャッシュは無視する */ }
+        catch (Exception e) { Log.Warn("settings", "ブリーフィングキャッシュの読み込みに失敗しました", e); }
         return null;
     }
 

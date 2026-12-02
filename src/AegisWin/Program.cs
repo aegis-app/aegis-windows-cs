@@ -90,7 +90,7 @@ internal static class Program
         }
         catch (Exception e)
         {
-            Console.WriteLine($"エラー: {Data.FriendlyError(e)}");
+            Log.Error("cli", $"エラー: {Data.FriendlyError(e)}", e);
         }
     }
 

@@ -143,7 +143,7 @@ public sealed class A2sStreamClient
                 attempt = 0; // 正常に読み終えたらバックオフを戻す
             }
             catch (OperationCanceledException) { break; }
-            catch (Exception) { /* 接続失敗は再接続で回復を試みる */ }
+            catch (Exception e) { Log.Warn("a2s-stream", "接続に失敗しました（再接続します）", e); }
             if (ct.IsCancellationRequested) break;
             int delay = ReconnectDelayMs(attempt++);
             try
