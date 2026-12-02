@@ -6,7 +6,7 @@ namespace AegisWin;
 // ========================================
 // 📢 汎用種別 (洪水・土砂・竜巻・記録的短時間大雨・線状降水帯・
 // 火山・河川・ダム・熱中症・避難情報・地震関連の臨時/解説情報・
-// 気象情報・停電情報) の表示モデル
+// 気象情報・停電情報・通信障害情報) の表示モデル
 // ========================================
 // 📌 Aegis 系全体統一・段階 4。専用表示を持つ 5 種別 (地震・EEW・
 // 津波・警報・台風) 以外の種別は、Android 版の汎用表示と
@@ -25,7 +25,7 @@ public static partial class Data
     // ----------------------------------------
     // 🏷️ 種別ラベル・色の表
     // ----------------------------------------
-    /// <summary>全 18 種別の表示名 (ハブの種別カノン)</summary>
+    /// <summary>全 19 種別の表示名 (ハブの種別カノン)</summary>
     public static readonly IReadOnlyDictionary<string, string> A2sKindLabels =
         new Dictionary<string, string>
         {
@@ -47,15 +47,16 @@ public static partial class Data
             ["quake-advisory"] = "地震関連の臨時・解説情報",
             ["weather-info"] = "気象情報",
             ["power-outage"] = "停電情報",
+            ["telecom-outage"] = "通信障害情報",
         };
 
-    /// <summary>ハブの全 18 種別 (検証・SSE の受け口で共有する単一の定義)</summary>
+    /// <summary>ハブの全 19 種別 (検証・SSE の受け口で共有する単一の定義)</summary>
     public static readonly IReadOnlyList<string> A2sEventKinds = new[]
     {
         "quake", "eew", "tsunami", "warning", "typhoon",
         "flood", "sediment", "tornado", "record-rain", "linear-rain",
         "volcano", "river", "dam", "heat", "evacuation",
-        "quake-advisory", "weather-info", "power-outage",
+        "quake-advisory", "weather-info", "power-outage", "telecom-outage",
     };
 
     private static readonly HashSet<string> A2sKindSet = new(A2sEventKinds);
@@ -63,12 +64,13 @@ public static partial class Data
     /// <summary>ハブの種別かどうか</summary>
     public static bool IsA2sKind(string? kind) => kind is not null && A2sKindSet.Contains(kind);
 
-    /// <summary>汎用モデルで扱う 13 種別かどうか (専用表示の 5 種別以外)</summary>
+    /// <summary>汎用モデルで扱う 14 種別かどうか (専用表示の 5 種別以外)</summary>
     public static bool IsGenericKind(string? kind) => kind switch
     {
         "flood" or "sediment" or "tornado" or "record-rain" or "linear-rain"
             or "volcano" or "river" or "dam" or "heat" or "evacuation"
-            or "quake-advisory" or "weather-info" or "power-outage" => true,
+            or "quake-advisory" or "weather-info" or "power-outage"
+            or "telecom-outage" => true,
         _ => false,
     };
 
@@ -212,6 +214,31 @@ public static partial class Data
         _ => "",
     };
 
+    /// <summary>通信障害の状態の表示名 (degraded = 利用しづらい、
+    /// down = 利用不可、recovered = 復旧)</summary>
+    public static string TelecomOutageStatusLabel(string? status) => status switch
+    {
+        "degraded" => "利用しづらい",
+        "down" => "利用不可",
+        "recovered" => "復旧",
+        _ => "",
+    };
+
+    /// <summary>通信障害の色。Bot 側の telecom-outage embed が本作業
+    /// 時点で参照できないため、停電情報 (powerOutageColor) の階段に
+    /// 倣って本クライアントで定めた: 利用不可は赤、利用しづらいは橙、
+    /// 復旧は緑 (DESIGN.md の判断記録に記録)</summary>
+    public static string TelecomOutageColorHex(string? status)
+    {
+        if (status == "recovered") return "#43a047";
+        if (status == "down") return "#d32f2f";
+        return "#ef6c00";
+    }
+
+    /// <summary>通信障害の影響エリアの表示上限 (停電情報の市区町村
+    /// 上限と同じ 15 件)</summary>
+    public const int TelecomOutageAreaLimit = 15;
+
     /// <summary>色から表示レベル (Section.Level) を導く。紫・黒・赤・
     /// 深橙は danger、橙・黄・紫 (電文系) は warn、それ以外は info</summary>
     private static string LevelForColor(string colorHex) => colorHex switch
@@ -292,6 +319,7 @@ public static partial class Data
             "quake-advisory" => QuakeAdvisoryGeneric(o, ev),
             "weather-info" => WeatherInfoGeneric(o, ev),
             "power-outage" => PowerOutageGeneric(o, ev),
+            "telecom-outage" => TelecomOutageGeneric(o, ev),
             _ => null,
         };
     }
@@ -645,6 +673,65 @@ public static partial class Data
             recovered ? "ok" : LevelForColor(color), meta, lines, timeText, source);
     }
 
+    private static GenericEvent TelecomOutageGeneric(JsonNode o, A2sEvent ev)
+    {
+        string? status = StrOf(o, "status");
+        bool recovered = status == "recovered";
+        string color = TelecomOutageColorHex(status);
+        string carrierName = StrOf(o, "carrierName") ?? "";
+        string title = recovered ? $"通信障害復旧 {carrierName}" : $"通信障害情報 {carrierName}";
+        var lines = new List<string>();
+        if (recovered)
+        {
+            lines.Add("通信障害は復旧しました。");
+        }
+        else
+        {
+            if (StrOf(o, "detail") is { } detail && detail.Length > 0) lines.Add(detail);
+            // 📍 影響エリアは停電情報の市区町村と同じく先頭15件 +
+            // 「ほかN件」。ドコモはエリアごと (都道府県ごと) の状態が
+            // あるため、状態ラベルを併記して落とさない
+            var areas = new List<string>();
+            if (ArrOf(o, "areas") is { } arr)
+            {
+                foreach (var a in arr)
+                {
+                    string name = StrOf(a, "name") ?? "";
+                    if (name.Length == 0) continue;
+                    string areaLabel = TelecomOutageStatusLabel(StrOf(a, "status"));
+                    areas.Add(areaLabel.Length > 0 ? $"{name}（{areaLabel}）" : name);
+                }
+            }
+            if (areas.Count > 0)
+            {
+                var shown = areas.Take(TelecomOutageAreaLimit).ToList();
+                int rest = areas.Count - shown.Count;
+                lines.Add($"影響エリア（{areas.Count}件）: "
+                    + string.Join("、", shown) + (rest > 0 ? $" ほか{rest}件" : ""));
+            }
+        }
+        string statusLabel = TelecomOutageStatusLabel(status);
+        string meta = MetaLine(
+            carrierName.Length > 0 ? $"事業者: {carrierName}" : null,
+            statusLabel.Length > 0 ? $"状態: {statusLabel}" : null,
+            StrOf(o, "startedAt") is { } started && started.Length > 0
+                ? $"発生時刻: {started}" : null,
+            recovered && StrOf(o, "endedAt") is { } ended && ended.Length > 0
+                ? $"復旧時刻: {ended}" : null);
+        // 📡 出典は事業者の公開ページ (気象庁ではない) のため、
+        // 停電情報と同じく変換側で組み立てる
+        string source = StrOf(o, "sourceUrl") is { } url && url.Length > 0
+            ? $"出典: {carrierName} 通信障害情報（{url}）｜A.A.S 編集電文"
+            : $"出典: {carrierName} 通信障害情報｜A.A.S 編集電文";
+        // 🕐 時刻は出典データの時点であり、発表・発生とは呼ばない。
+        // 出典時点 (reportedAt) が無い事業者 (ドコモ) では代表時刻
+        // (time) へ倒す
+        string? timeSource = StrOf(o, "reportedAt") ?? StrOf(o, "time");
+        string timeText = timeSource is { Length: > 0 } ? $"出典時点: {timeSource}" : "";
+        return new GenericEvent(ev.Kind, ev.Key, title, color,
+            recovered ? "ok" : LevelForColor(color), meta, lines, timeText, source);
+    }
+
     private static List<string> StrListOf(JsonNode node, string key)
         => ArrOf(node, key) is { } arr
             ? arr.Select(x => StrOf(x)).Where(s => !string.IsNullOrEmpty(s)).Select(s => s!).ToList()
@@ -660,6 +747,7 @@ public static partial class Data
             ["record-rain"] = "🌧️", ["linear-rain"] = "🌧️", ["volcano"] = "🌋",
             ["river"] = "🏞️", ["dam"] = "🏞️", ["heat"] = "🌡️", ["evacuation"] = "🏃",
             ["quake-advisory"] = "🌏", ["weather-info"] = "🌦️", ["power-outage"] = "🔌",
+            ["telecom-outage"] = "📶",
         };
 
     /// <summary>汎用イベントを表示セクションにする (本文は

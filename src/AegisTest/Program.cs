@@ -1105,6 +1105,24 @@ try
             node.AsObject().Remove("transition");
             return node.ToJsonString();
         }
+        const string telecomDocomoJson = """{"kind":"telecom-outage","key":"telecom-outage:docomo:4:20261126","source":"telecom-outage","sources":["telecom-outage"],"receivedAt":"2026-11-26T01:10:05.000Z","updatedAt":"2026-11-26T01:10:05.000Z","carrier":"docomo","carrierName":"NTTドコモ","status":"degraded","areas":[{"name":"東京都","status":"down"},{"name":"神奈川県","status":"degraded"}],"startedAt":"2026-11-26T10:10:00+09:00","endedAt":null,"detail":"一部の地域で通信サービスがご利用しづらい状況が発生しています","reportedAt":null,"time":"2026-11-26T10:10:00+09:00","sourceUrl":"https://www.docomo.ne.jp/info/status/"}""";
+        const string telecomRakutenJson = """{"kind":"telecom-outage","key":"telecom-outage:rakuten:12345","source":"telecom-outage","sources":["telecom-outage"],"receivedAt":"2026-11-26T01:12:05.000Z","updatedAt":"2026-11-26T01:12:05.000Z","carrier":"rakuten","carrierName":"楽天モバイル","status":"down","areas":[{"name":"東京都の一部地域"}],"startedAt":"2026-11-26T09:30:00+09:00","endedAt":null,"detail":"一部の地域で音声通話・データ通信がご利用いただけない状況が発生しています","reportedAt":"2026-11-26T10:12:00+09:00","time":"2026-11-26T09:30:00+09:00","sourceUrl":"https://network.mobile.rakuten.co.jp/info/outage/"}""";
+        string TelecomRecoveredJson()
+        {
+            var node = JsonNode.Parse(telecomRakutenJson)!;
+            node["status"] = "recovered";
+            node["endedAt"] = "2026-11-26T11:45:00+09:00";
+            return node.ToJsonString();
+        }
+        string TelecomManyAreasJson(int count)
+        {
+            var areas = new List<string>();
+            for (int i = 1; i <= count; i++)
+                areas.Add($"{{\"name\":\"エリア{i}\",\"status\":\"degraded\"}}");
+            var node = JsonNode.Parse(telecomDocomoJson)!;
+            node["areas"] = JsonNode.Parse("[" + string.Join(",", areas) + "]");
+            return node.ToJsonString();
+        }
         var genericJsons = new Dictionary<string, string>
         {
             ["flood"] = floodJson, ["sediment"] = sedimentJson, ["tornado"] = tornadoJson,
@@ -1112,10 +1130,10 @@ try
             ["volcano"] = volcanoJson, ["river"] = riverJson, ["dam"] = damJson,
             ["heat"] = heatJson, ["evacuation"] = EvacJson(3, 4, true),
             ["quake-advisory"] = quakeAdvisoryJson, ["weather-info"] = weatherInfoJson,
-            ["power-outage"] = powerOutageJson,
+            ["power-outage"] = powerOutageJson, ["telecom-outage"] = telecomDocomoJson,
         };
 
-        // 検証: 13種別すべてが受理され、必須欠落は落ちる
+        // 検証: 14種別すべてが受理され、必須欠落は落ちる
         foreach (var (kind, json) in genericJsons)
         {
             var parsed = Data.ParseA2sEvent(JsonNode.Parse(json));
@@ -1132,8 +1150,10 @@ try
             "generic parse weather-info missing areas rejected");
         Check(Data.ParseA2sEvent(JsonNode.Parse("""{"kind":"power-outage","key":"k","utilityId":"tepco-pg","utilityName":"x","prefCode":"13","prefName":"東京都","status":"ongoing"}""")) is null,
             "generic parse power-outage missing municipalities rejected");
-        Check(Data.A2sEventKinds.Count == 18 && Data.A2sEventKinds.Distinct().Count() == 18,
-            "generic kind canon has 18 kinds");
+        Check(Data.ParseA2sEvent(JsonNode.Parse("""{"kind":"telecom-outage","key":"k","carrier":"docomo","carrierName":"NTTドコモ","status":"degraded"}""")) is null,
+            "generic parse telecom-outage missing areas rejected");
+        Check(Data.A2sEventKinds.Count == 19 && Data.A2sEventKinds.Distinct().Count() == 19,
+            "generic kind canon has 19 kinds");
 
         // 変換: タイトル・色・時刻ラベル・出典
         var floodG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(floodJson))!)!;
@@ -1251,10 +1271,48 @@ try
         Check(poRecoveredG.Title == "停電復旧 東京都" && poRecoveredG.Level == "ok"
             && poRecoveredG.Lines.Exists(l => l.Contains("県内の停電は復旧しました")),
             "generic power-outage recovered title and level");
+        // 📶 通信障害情報: 事業者・状態・エリア別状態・概要・出典時点・事業者出典
+        var telDocomoG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(telecomDocomoJson))!)!;
+        Check(telDocomoG.Title == "通信障害情報 NTTドコモ" && telDocomoG.ColorHex == "#ef6c00"
+            && telDocomoG.Level == "warn", "generic telecom-outage docomo title and color");
+        Check(telDocomoG.Meta.Contains("事業者: NTTドコモ") && telDocomoG.Meta.Contains("状態: 利用しづらい")
+            && telDocomoG.Meta.Contains("発生時刻: 2026-11-26T10:10:00+09:00"),
+            "generic telecom-outage docomo meta carrier status started");
+        Check(telDocomoG.Lines.Exists(l => l.Contains("ご利用しづらい状況が発生しています"))
+            && telDocomoG.Lines.Exists(l => l.Contains("影響エリア（2件）")
+                && l.Contains("東京都（利用不可）") && l.Contains("神奈川県（利用しづらい）")),
+            "generic telecom-outage docomo detail and per-area status");
+        Check(telDocomoG.TimeText == "出典時点: 2026-11-26T10:10:00+09:00"
+            && telDocomoG.SourceText.Contains("NTTドコモ 通信障害情報"),
+            "generic telecom-outage docomo time fallback and carrier source");
+        var telRakutenG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(telecomRakutenJson))!)!;
+        Check(telRakutenG.Title == "通信障害情報 楽天モバイル" && telRakutenG.ColorHex == "#d32f2f"
+            && telRakutenG.Level == "danger" && telRakutenG.Meta.Contains("状態: 利用不可"),
+            "generic telecom-outage rakuten down title color status");
+        Check(telRakutenG.Lines.Exists(l => l.Contains("影響エリア（1件）")
+                && l.Contains("東京都の一部地域") && !l.Contains("（利用"))
+            && telRakutenG.TimeText == "出典時点: 2026-11-26T10:12:00+09:00",
+            "generic telecom-outage rakuten areas without status and reported-at");
+        Check(Data.TelecomOutageStatusLabel("degraded") == "利用しづらい"
+            && Data.TelecomOutageStatusLabel("down") == "利用不可"
+            && Data.TelecomOutageStatusLabel("recovered") == "復旧"
+            && Data.TelecomOutageStatusLabel(null) == "", "generic telecom-outage status labels");
+        Check(Data.TelecomOutageColorHex("down") == "#d32f2f"
+            && Data.TelecomOutageColorHex("degraded") == "#ef6c00"
+            && Data.TelecomOutageColorHex("recovered") == "#43a047",
+            "generic telecom-outage color ladder");
+        var telManyG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(TelecomManyAreasJson(17)))!)!;
+        Check(telManyG.Lines.Exists(l => l.Contains("影響エリア（17件）") && l.Contains("ほか2件")),
+            "generic telecom-outage areas capped at 15 plus rest");
+        var telRecoveredG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(TelecomRecoveredJson()))!)!;
+        Check(telRecoveredG.Title == "通信障害復旧 楽天モバイル" && telRecoveredG.Level == "ok"
+            && telRecoveredG.Lines.Exists(l => l.Contains("通信障害は復旧しました"))
+            && telRecoveredG.Meta.Contains("復旧時刻: 2026-11-26T11:45:00+09:00"),
+            "generic telecom-outage recovered title level and ended");
         Check(Data.A2sGenericEvent(a2sQuakeEv!) is null && Data.A2sGenericSection(a2sQuakeEv!) is null,
             "generic converter ignores dedicated kinds");
 
-        // 無言で落とさない: 全18種別を流して保持・表示・通知まで通す
+        // 無言で落とさない: 全19種別を流して保持・表示・通知まで通す
         Data.ClearA2sState();
         var allJson = "{\"events\":[" + string.Join(",", new[]
         {
@@ -1263,39 +1321,50 @@ try
             TcJson("\"・台風第21号\""),
             floodJson, sedimentJson, tornadoJson, recordRainJson, linearRainJson,
             volcanoJson, riverJson, damJson, heatJson, EvacJson(3, 4, true),
-            quakeAdvisoryJson, weatherInfoJson, powerOutageJson,
+            quakeAdvisoryJson, weatherInfoJson, powerOutageJson, telecomDocomoJson,
         }) + "]}";
         var allEvents = Data.ParseA2sEvents(JsonNode.Parse(allJson));
-        Check(allEvents.Count == 18
+        Check(allEvents.Count == 19
             && Data.A2sEventKinds.All(k => allEvents.Exists(e => e.Kind == k)),
-            "generic pipeline parses all 18 kinds");
+            "generic pipeline parses all 19 kinds");
         Check(allEvents.All(e => Data.NoteA2sEvent(e, replay: false) == Data.A2sAcceptResult.New),
-            "generic pipeline stores all 18 kinds");
-        Check(Data.A2sGenericSectionsSnapshot().Count == 13,
-            "generic pipeline renders all 13 generic kinds");
+            "generic pipeline stores all 19 kinds");
+        Check(Data.A2sGenericSectionsSnapshot().Count == 14,
+            "generic pipeline renders all 14 generic kinds");
         var genericCands = Data.A2sGenericCandidatesSnapshot();
-        Check(genericCands.Count == 13
+        Check(genericCands.Count == 14
             && genericCands.All(c => Data.ShouldNotify(c, 30, false)),
-            "generic pipeline notifies all 13 generic kinds");
+            "generic pipeline notifies all 14 generic kinds");
         Check(genericCands.All(c => c.Id.StartsWith($"generic:{c.Kind}:")),
             "generic candidate ids are kind-scoped");
-        // 解除は保持から外れる (土砂・避難・停電復旧)
+        // 解除は保持から外れる (土砂・避難・停電復旧・通信障害復旧)
         var sedimentRel = JsonNode.Parse(sedimentJson)!;
         sedimentRel["released"] = true;
         sedimentRel["updatedAt"] = "2026-11-26T02:00:05.000Z";
         Check(Data.NoteA2sEvent(Data.ParseA2sEvent(sedimentRel)!, replay: false) == Data.A2sAcceptResult.Updated
-            && Data.A2sGenericSectionsSnapshot().Count == 12,
+            && Data.A2sGenericSectionsSnapshot().Count == 13,
             "generic sediment released removed from store");
         var evacLifted = JsonNode.Parse(EvacJson(3, 4, true, "lifted"))!;
         evacLifted["updatedAt"] = "2026-11-26T02:00:05.000Z";
         Check(Data.NoteA2sEvent(Data.ParseA2sEvent(evacLifted)!, replay: false) == Data.A2sAcceptResult.Updated
-            && Data.A2sGenericSectionsSnapshot().Count == 11,
+            && Data.A2sGenericSectionsSnapshot().Count == 12,
             "generic evacuation lifted removed from store");
         var poRecovered = JsonNode.Parse(PowerOutageRecoveredJson())!;
         poRecovered["updatedAt"] = "2026-11-26T02:00:05.000Z";
         Check(Data.NoteA2sEvent(Data.ParseA2sEvent(poRecovered)!, replay: false) == Data.A2sAcceptResult.Updated
-            && Data.A2sGenericSectionsSnapshot().Count == 10,
+            && Data.A2sGenericSectionsSnapshot().Count == 11,
             "generic power-outage recovered removed from store");
+        var telRecovered = JsonNode.Parse(TelecomRecoveredJson())!;
+        telRecovered["updatedAt"] = "2026-11-26T02:00:05.000Z";
+        // 復旧イベントのキーは楽天の案件キーのまま (docomo の保持分とは
+        // 別キー) ため、先に楽天の保持分を入れてから復旧で外れることを見る
+        Check(Data.NoteA2sEvent(Data.ParseA2sEvent(JsonNode.Parse(telecomRakutenJson))!, replay: false)
+                == Data.A2sAcceptResult.New
+            && Data.A2sGenericSectionsSnapshot().Count == 12,
+            "generic telecom-outage stored before recovery");
+        Check(Data.NoteA2sEvent(Data.ParseA2sEvent(telRecovered)!, replay: false) == Data.A2sAcceptResult.Updated
+            && Data.A2sGenericSectionsSnapshot().Count == 11,
+            "generic telecom-outage recovered removed from store");
         // 再生 (初期同期) 由来の汎用候補も抑制される
         Data.ClearA2sState();
         var floodEv = Data.ParseA2sEvent(JsonNode.Parse(floodJson))!;
@@ -1307,7 +1376,8 @@ try
             "generic sse frames accepted");
         Check(A2sStreamClient.ParseFrameEvent(new A2sSseFrame("quake-advisory", quakeAdvisoryJson))?.Kind == "quake-advisory"
             && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("weather-info", weatherInfoJson))?.Kind == "weather-info"
-            && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("power-outage", powerOutageJson))?.Kind == "power-outage",
+            && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("power-outage", powerOutageJson))?.Kind == "power-outage"
+            && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("telecom-outage", telecomDocomoJson))?.Kind == "telecom-outage",
             "generic sse frames accepted for expanded kinds");
         Data.ClearA2sState();
 
