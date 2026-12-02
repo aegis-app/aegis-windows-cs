@@ -15,7 +15,7 @@
 - 必要環境: .NET SDK 8
 - 一括ビルド (テスト → 単一ファイル exe): `build.bat` (Windows) / `./build.sh` (Linux クロスビルド)
 - 成果物: `out/AEGIS.exe` (自己完結・圧縮つき単一ファイル、約69MB)
-- テストのみ: `dotnet run --project src/AegisTest/AegisTest.csproj -c Release` (256件)
+- テストのみ: `dotnet run --project src/AegisTest/AegisTest.csproj -c Release` (423件)
 
 ## 🖥️ 画面構成
 
@@ -36,7 +36,7 @@ EEW 発表時はカウントダウン付きのピン留めカードが全タブ�
 
 ## 📡 データソース
 
-- 地震・津波・EEW・気象警報・台風: **A.A.S (Aegis Alert System) のみ**
+- 地震・津波・EEW・気象警報・台風: **A.A.S (Aegis Alert Service) のみ**
   (SSE `/v1/stream` が主、REST `/v1/events` が初期同期・履歴回収。
   初期同期ぶんは通知しません)。A.A.S のデータは再配布しません
 - 天気予報: 気象庁 予報 JSON + Open-Meteo (気温・天気は気象庁モデル、

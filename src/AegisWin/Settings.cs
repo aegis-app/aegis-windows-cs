@@ -47,7 +47,7 @@ public sealed class AppSettings
     public bool NotifySeeded { get; set; } = false;
 
     // ----------------------------------------
-    // 📡 A.A.S (Aegis Alert System) 連携
+    // 📡 A.A.S (Aegis Alert Service) 連携
     // ----------------------------------------
     /// <summary>A.A.S からの取得を有効にする (既定 OFF。URL とトークンの
     /// 両方が設定されているときだけ実際に接続する)</summary>

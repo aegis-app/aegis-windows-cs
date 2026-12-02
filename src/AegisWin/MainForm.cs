@@ -302,7 +302,7 @@ public sealed partial class MainForm : Form
         flow.Controls.Add(testBtn);
         flow.Controls.Add(_serverTestResult);
 
-        flow.Controls.Add(MakeLabel("A.A.S (Aegis Alert System) 連携", BoldFont));
+        flow.Controls.Add(MakeLabel("A.A.S (Aegis Alert Service) 連携", BoldFont));
         _a2sEnabled.Font = BaseFont; _a2sEnabled.ForeColor = TextColor;
         flow.Controls.Add(_a2sEnabled);
         flow.Controls.Add(MakeLabel("A.A.S URL"));
