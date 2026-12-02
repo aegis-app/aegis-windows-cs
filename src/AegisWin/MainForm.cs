@@ -829,13 +829,27 @@ public sealed partial class MainForm : Form
                     (basetime, validtime) = await Data.FetchJmaRadarFrameAsync();
                     _jmaFrameCache = (basetime, validtime, now);
                 }
+                int jmaDrawn = 0;
                 for (int dx = -1; dx <= 1; dx++)
                     for (int dy = -1; dy <= 1; dy++)
-                        await DrawTileAsync(g,
-                            Data.JmaTileUrl(basetime, validtime, 8, cx + dx, cy + dy),
-                            (dx + 1) * 256, (dy + 1) * 256, 256);
-                var frameTime = ParseJmaValidtime(validtime);
-                note = $"{Data.RadarNoteJma}（{Data.RadarFrameAgeText(frameTime, now)}）";
+                        if (await DrawTileAsync(g,
+                                Data.JmaTileUrl(basetime, validtime, 8, cx + dx, cy + dy),
+                                (dx + 1) * 256, (dy + 1) * 256, 256))
+                            jmaDrawn++;
+                // 🌧️ タイルが1枚も描けなければフレーム取得成功とは扱わず、
+                // 代替の RainViewer へ倒す (出典注記を実表示と一致させる)
+                if (jmaDrawn == 0)
+                    throw new InvalidOperationException("ナウキャストのタイルを取得できませんでした");
+                var frameTime = Data.ParseJmaValidtime(validtime);
+                if (frameTime is { } ft)
+                {
+                    note = $"{Data.RadarNoteJma}（{Data.RadarFrameAgeText(ft, now)}）";
+                }
+                else
+                {
+                    Log.Warn("main", $"ナウキャストの validtime を解析できませんでした: {validtime}");
+                    note = $"{Data.RadarNoteJma}（観測時刻を取得できませんでした）";
+                }
             }
             catch (Exception)
             {
@@ -864,7 +878,9 @@ public sealed partial class MainForm : Form
         old?.Dispose();
     }
 
-    private static async Task DrawTileAsync(Graphics g, string url, int x, int y, int size)
+    /// <summary>タイルを1枚描く。失敗したらログに残して false を返す
+    /// (タイル欠け自体は空白のままにするが、無言にはしない)</summary>
+    private static async Task<bool> DrawTileAsync(Graphics g, string url, int x, int y, int size)
     {
         try
         {
@@ -872,14 +888,14 @@ public sealed partial class MainForm : Form
             using var ms = new MemoryStream(bytes);
             using var img = Image.FromStream(ms);
             g.DrawImage(img, x, y, size, size);
+            return true;
         }
-        catch (Exception) { /* タイル欠けは空白のままにする */ }
+        catch (Exception e)
+        {
+            Log.Warn("main", $"タイルの取得に失敗しました: {url}", e);
+            return false;
+        }
     }
-
-    private static DateTime ParseJmaValidtime(string validtime)
-        => DateTime.TryParseExact(validtime, "yyyyMMddHHmm",
-            System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out var t) ? t : Data.NowInTokyo();
 
     /// <summary>緯度経度を小数つきタイル座標にする (マーカー位置用)</summary>
     private static (double X, double Y) TileFraction(double lat, double lon, int z)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -18,9 +19,12 @@ public static partial class Data
     // ----------------------------------------
     // 🗾 都道府県マスタ (気象庁の予報区コード)
     // ----------------------------------------
+    // 📌 原則は各都道府県の XX0000 コード。例外は代表予報区のコードを
+    // 使う3件 (家族標準): 北海道 016000 (札幌管区)・鹿児島県 460100・
+    // 沖縄県 471000。
     public static readonly (string Name, string Code)[] Prefectures =
     {
-        ("北海道", "011000"), ("青森県", "020000"), ("岩手県", "030000"),
+        ("北海道", "016000"), ("青森県", "020000"), ("岩手県", "030000"),
         ("宮城県", "040000"), ("秋田県", "050000"), ("山形県", "060000"),
         ("福島県", "070000"), ("茨城県", "080000"), ("栃木県", "090000"),
         ("群馬県", "100000"), ("埼玉県", "110000"), ("千葉県", "120000"),
@@ -135,20 +139,53 @@ public static partial class Data
     public const string RadarNoteFallback =
         "気象庁ナウキャストを取得できなかったため、RainViewer のレーダーを表示しています";
 
+    /// <summary>
+    /// targetTimes_N1.json から最新の実況フレームを選ぶ (家族標準:
+    /// Python 版の parse_jma_nowcast_latest と同じ規則)。
+    /// 配列の並び順には頼らず、basetime == validtime (実況) の要素の
+    /// うち validtime が最大のものを選ぶ。validtime は 14 桁
+    /// (YYYYMMDDHHMMSS・UTC) のため文字列比較で時刻順になる。
+    /// 実況要素が無ければ例外にする (呼び出し側で代替へ倒す)。
+    /// </summary>
+    public static (string Basetime, string Validtime) SelectJmaNowcastFrame(JsonNode? root)
+    {
+        if (root is JsonArray arr)
+        {
+            (string Basetime, string Validtime)? best = null;
+            foreach (var el in arr)
+            {
+                string? b = StrOf(el, "basetime");
+                string? v = StrOf(el, "validtime");
+                if (b is null || v is null || b != v) continue;
+                if (best is null || string.CompareOrdinal(v, best.Value.Validtime) > 0)
+                    best = (b, v);
+            }
+            if (best is not null) return best.Value;
+        }
+        throw new InvalidOperationException("ナウキャストのフレーム情報が空でした");
+    }
+
     /// <summary>気象庁ナウキャストの最新フレーム (basetime, validtime) を得る</summary>
     public static async Task<(string Basetime, string Validtime)> FetchJmaRadarFrameAsync()
     {
         string json = await FetchAsync(
             "https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N1.json", acceptJson: true);
-        var root = ParseJson(json);
-        if (root is JsonArray arr && arr.Count > 0)
-        {
-            var last = arr[arr.Count - 1];
-            string? b = StrOf(last, "basetime");
-            string? v = StrOf(last, "validtime");
-            if (b is not null && v is not null) return (b, v);
-        }
-        throw new InvalidOperationException("ナウキャストのフレーム情報が空でした");
+        return SelectJmaNowcastFrame(ParseJson(json));
+    }
+
+    /// <summary>
+    /// ナウキャストの validtime (14 桁 YYYYMMDDHHMMSS・UTC) を日本時間の
+    /// 壁時計に変換する。形式が合わなければ null (鮮度表示を偽らないため、
+    /// 失敗時に現在時刻へ倒すことはしない)。
+    /// </summary>
+    public static DateTime? ParseJmaValidtime(string? validtime)
+    {
+        if (validtime is null || !DateTime.TryParseExact(validtime, "yyyyMMddHHmmss",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out var utc))
+            return null;
+        return TimeZoneInfo.ConvertTime(new DateTimeOffset(utc), TokyoTz).DateTime;
     }
 
     /// <summary>RainViewer の最新フレーム (UNIX時刻, タイルパス) を得る</summary>
@@ -271,15 +308,21 @@ public static partial class Data
             .Take(max).ToList();
     }
 
+    /// <summary>
+    /// NHK RSS のフィード URL (cat0: 主要、cat1: 社会)。ホストは家族標準の
+    /// www3.nhk.or.jp を使う (www.nhk.or.jp は 301 応答で本文が返らない)。
+    /// </summary>
+    public static readonly string[] NhkRssFeedUrls =
+    {
+        "https://www3.nhk.or.jp/rss/news/cat0.xml",
+        "https://www3.nhk.or.jp/rss/news/cat1.xml",
+    };
+
     /// <summary>NHK ニュース (cat0: 主要、cat1: 社会) を統合して取得する</summary>
     public static async Task<List<NewsItem>> FetchNewsAsync()
     {
         var all = new List<NewsItem>();
-        foreach (string url in new[]
-        {
-            "https://www.nhk.or.jp/rss/news/cat0.xml",
-            "https://www.nhk.or.jp/rss/news/cat1.xml",
-        })
+        foreach (string url in NhkRssFeedUrls)
         {
             string xml = await FetchAsync(url);
             all.AddRange(ParseRss(xml));
