@@ -51,6 +51,27 @@ try
     Check(Data.FriendlyError(new InvalidOperationException()) == "通信エラーが発生しました", "friendly generic");
 
     // ----------------------------------------
+    // 📝 ログ (ファミリー標準形式・共通仕様 §6)
+    // ----------------------------------------
+    var logInstant = new DateTimeOffset(2026, 12, 2, 5, 19, 33, TimeSpan.Zero);
+    Check(Log.FormatLogTime(logInstant) == "2026-12-02 14:19:33 JST", "log time is JST wall clock");
+    Check(Log.FormatLogLine("WARN", "cwa", "本文", logInstant)
+        == "2026-12-02 14:19:33 JST [WARN] [cwa] 本文", "log line format");
+    Check(Log.FormatLogLine("INFO", "a2s", "ok", logInstant)
+        == "2026-12-02 14:19:33 JST [INFO] [a2s] ok", "log line info format");
+    Check(Log.DescribeError(new InvalidOperationException("単体")) == "単体", "describe error single");
+    var chainedError = new InvalidOperationException("外側",
+        new HttpRequestException("中間", new SocketException((int)SocketError.ConnectionRefused)));
+    string describedChain = Log.DescribeError(chainedError);
+    Check(describedChain.StartsWith("外側 ← HttpRequestException: 中間"), "describe error chain head");
+    Check(describedChain.Contains(" ← SocketException: "), "describe error chain names innermost type");
+    Check(describedChain.Contains("HResult 0x"), "describe error includes non-default hresult");
+    Check(!Log.DescribeError(new Exception("素")).Contains("HResult"), "describe error omits default hresult");
+    Exception deepError = new Exception("最深");
+    for (int i = 0; i < 5; i++) deepError = new Exception($"階層{i}", deepError);
+    Check(Log.DescribeError(deepError).Split(" ← ").Length == 4, "describe error caps at 4 levels");
+
+    // ----------------------------------------
     // 🌐 HTTP: リトライ・キャッシュ・同時取得の共有
     // ----------------------------------------
     Data.RetryDelayOverride = _ => Task.CompletedTask;

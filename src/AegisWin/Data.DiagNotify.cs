@@ -33,6 +33,7 @@ public static partial class Data
         catch (Exception e)
         {
             sw.Stop();
+            Log.Warn("diag", $"{name} の接続診断に失敗しました", e);
             return new DiagResult(name, false, FriendlyError(e), sw.ElapsedMilliseconds);
         }
     }
@@ -202,13 +203,13 @@ public static partial class Data
                 && EewCandidate(info, Locations, now) is { } cand)
                 result.Add(cand);
         }
-        catch (Exception) { /* EEW ソースの失敗は無視 */ }
+        catch (Exception e) { Log.Warn("notify", "EEW ソースの取得に失敗しました", e); }
 
         try
         {
             if (A2sCurrentTsunamiCandidate() is { } cand) result.Add(cand);
         }
-        catch (Exception) { /* 津波ソースの失敗は無視 */ }
+        catch (Exception e) { Log.Warn("notify", "津波ソースの取得に失敗しました", e); }
 
         try
         {
@@ -220,7 +221,7 @@ public static partial class Data
                     result.Add(cand);
             }
         }
-        catch (Exception) { /* 地震ソースの失敗は無視 */ }
+        catch (Exception e) { Log.Warn("notify", "地震ソースの取得に失敗しました", e); }
 
         try
         {
@@ -231,13 +232,13 @@ public static partial class Data
                 if (WarningCandidate(loc, info) is { } cand) result.Add(cand);
             }
         }
-        catch (Exception) { /* 警報ソースの失敗は無視 */ }
+        catch (Exception e) { Log.Warn("notify", "警報ソースの取得に失敗しました", e); }
 
         try
         {
             result.AddRange(A2sGenericCandidatesSnapshot());
         }
-        catch (Exception) { /* 汎用種別ソースの失敗は無視 */ }
+        catch (Exception e) { Log.Warn("notify", "汎用種別ソースの取得に失敗しました", e); }
 
         result.RemoveAll(c => IsA2sReplaySuppressed(c.Id));
         return result;
