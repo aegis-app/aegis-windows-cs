@@ -36,7 +36,7 @@ EEW 発表時はカウントダウン付きのピン留めカードが全タブ�
 
 ## 📡 データソース
 
-- 地震・津波・EEW・気象警報・台風: **A.A.S (Aegis Alert System) のみ**
+- 地震・津波・EEW・気象警報・台風: **A.A.S (Aegis Alert Service) のみ**
   (SSE `/v1/stream` が主、REST `/v1/events` が初期同期・履歴回収)。
   A.A.S のデータは再配布しません
 - 天気予報: 気象庁 予報 JSON + Open-Meteo

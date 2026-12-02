@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace AegisWin;
 
 // ========================================
-// 📡 A.A.S (Aegis Alert System) 連携
+// 📡 A.A.S (Aegis Alert Service) 連携
 // ========================================
 // 📌 地震・津波・EEW・気象警報・台風は A.A.S からのみ取得する
 // (直接取得はしない)。取り込みは SSE (/v1/stream) が主、REST
