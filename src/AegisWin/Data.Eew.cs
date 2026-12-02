@@ -25,6 +25,10 @@ public static partial class Data
         public int ScaleFrom { get; set; }
         public int ScaleTo { get; set; }
         public DateTime? ArrivalTime { get; set; }
+        /// <summary>区域ごとの予想長周期地震動階級 (1〜4 の素の整数。
+        /// DMDSS 由来の区域だけが持つ。概念が無い経路・区域では null)</summary>
+        public int? LgFrom { get; set; }
+        public int? LgTo { get; set; }
     }
 
     /// <summary>EEW 1件ぶんの情報 (A.A.S のイベントから変換したもの)</summary>
@@ -46,6 +50,9 @@ public static partial class Data
         public int? Serial { get; set; }
         public string? EventId { get; set; }
         public DateTime? DemoArrival { get; set; }
+        /// <summary>予想長周期地震動階級のイベント最大 (1〜4 の素の
+        /// 整数の範囲)。DMDSS 経路だけが持ち、他経路では null</summary>
+        public (int From, int? To)? LgForecast { get; set; }
         public List<EewArea> Areas { get; set; } = new();
     }
 
@@ -105,6 +112,10 @@ public static partial class Data
         if (info.Mag > 0) est += $" / M{NumStr(info.Mag)}";
         if (info.Depth >= 0) est += info.Depth == 0 ? " / 深さごく浅い" : $" / 深さ約{info.Depth}km";
         lines.Add(est);
+        // 📳 予想長周期地震動階級 (イベント最大)。震度階級とは別の
+        // 尺度のため、素の整数の「階級」表記のまま併記する
+        if (info.LgForecast is { } lgf)
+            lines.Add($"予想長周期地震動: {LgRangeLabel(lgf.From, lgf.To)}");
         if (info.IsAssumption) lines.Add("※ 仮定震源要素による速報です");
         if (info.IsDemo) lines.Add("※ デモ表示です（実際の速報ではありません）");
         string guide = EewActionGuide(info);
@@ -120,9 +131,12 @@ public static partial class Data
         return $"{ScaleToStr(from)}〜{ScaleToStr(to)}";
     }
 
-    /// <summary>地域別予想の一覧テキスト</summary>
+    /// <summary>地域別予想の一覧テキスト。区域ごとの予想長周期
+    /// 地震動階級がある場合は震度の後ろに併記する (Bot の作法)</summary>
     public static string EewRegionalEstimateText(List<EewArea> areas)
-        => string.Join("、", areas.Select(a => $"{a.Name} 震度{EewScaleRangeText(a.ScaleFrom, a.ScaleTo)}"));
+        => string.Join("、", areas.Select(a =>
+            $"{a.Name} 震度{EewScaleRangeText(a.ScaleFrom, a.ScaleTo)}"
+            + (a.LgFrom is { } lgFrom ? $"（長周期 {LgRangeLabel(lgFrom, a.LgTo)}）" : "")));
 
     // ----------------------------------------
     // 📍 地点別の地域選択と到達予想
