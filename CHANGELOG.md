@@ -41,6 +41,6 @@
   - トレイ常駐とバルーン通知 (初回シーディング、EEW は震度上昇時のみ再通知)
   - 単一インスタンス、CLI (`--version` / `--cli` / `--diag`)
   - 設定・キャッシュの保存 (%AppData%\AEGIS\、アトミック書き込み)
-- ロジック層のフィクスチャテスト 256件 (AegisTest) を用意し全件合格
+- ロジック層のフィクスチャテスト 256件 (AegisTest) を用意し全件合格 (256件は v1.0.0 時点の件数。現在の件数は 423 件 — 2026-12-03 実測。DESIGN の同日記録参照)
 - 一括ビルド build.sh / build.bat (テスト → 単一ファイル exe publish)
 - CI (windows-latest: テスト + publish + artifact 保存) を追加
