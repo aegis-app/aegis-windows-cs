@@ -110,6 +110,15 @@ public static partial class Data
                 && StrOf(obj, "status") is not null
                 && ArrOf(obj, "areas") is not null && StrOf(obj, "detail") is not null
                 && StrOf(obj, "time") is not null && StrOf(obj, "sourceUrl") is not null,
+            // 🛣️ 道路規制情報: 路線番号・方向・区間端点・開始/解除
+            // 予定日時・発表時刻・都道府県・規制延長・備考は出典に
+            // 無い場合に null が正のため必須にしない
+            "road-closure" => StrOf(obj, "provider") is not null && StrOf(obj, "administrator") is not null
+                && StrOf(obj, "roadName") is not null && StrOf(obj, "section") is not null
+                && StrOf(obj, "category") is not null && StrOf(obj, "causeText") is not null
+                && StrOf(obj, "status") is not null && BoolOf(obj, "winter") is not null
+                && StrOf(obj, "title") is not null && StrOf(obj, "time") is not null
+                && StrOf(obj, "sourceUrl") is not null,
             _ => false,
         };
         if (!ok) return null;
@@ -222,12 +231,14 @@ public static partial class Data
         if (!A2sConfigured) return A2sAcceptResult.Duplicate;
 
         // 📌 有効集合型の解除は保持から外す (警報・土砂・熱中症の
-        // released、避難情報の status: "lifted"、停電情報と
-        // 通信障害情報の status: "recovered")。ハブ側の保持にも
-        // 解除イベント自体は残らない (配信専用) ため、同じ扱いに揃える
+        // released、避難情報と道路規制情報の status: "lifted"、
+        // 停電情報と通信障害情報の status: "recovered")。ハブ側の
+        // 保持にも解除イベント自体は残らない (配信専用) ため、
+        // 同じ扱いに揃える
         bool released = (ev.Kind is "warning" or "sediment" or "heat"
                 && BoolOf(ev.Raw, "released") == true)
             || (ev.Kind == "evacuation" && StrOf(ev.Raw, "status") == "lifted")
+            || (ev.Kind == "road-closure" && StrOf(ev.Raw, "status") == "lifted")
             || (ev.Kind == "power-outage" && StrOf(ev.Raw, "status") == "recovered")
             || (ev.Kind == "telecom-outage" && StrOf(ev.Raw, "status") == "recovered");
         A2sAcceptResult result;
