@@ -1168,6 +1168,16 @@ try
             node["areas"] = JsonNode.Parse("[" + string.Join(",", areas) + "]");
             return node.ToJsonString();
         }
+        // 🛣️ 道路規制情報のフィクスチャは aegis-lib-road-closure の
+        // 実フィクスチャ (MLIT 一覧・NEXCO東日本 RSS の実データ) が正
+        const string roadClosureMlitJson = """{"kind":"road-closure","key":"road-closure:国土交通省:国道16号:町田市相原町７２２番地先～町田市相原町７２０番地先間","source":"mlit-road","sources":["mlit-road"],"receivedAt":"2026-11-26T02:00:00.000Z","updatedAt":"2026-11-26T02:00:00.000Z","provider":"mlit","administrator":"国土交通省","roadName":"国道16号","routeCode":null,"direction":null,"section":"町田市相原町７２２番地先～町田市相原町７２０番地先間","sectionStart":"町田市相原町７２２番地先","sectionEnd":"町田市相原町７２０番地先間","category":"planned-work","causeText":"水道工事","status":"active","startedAt":"2026-11-16T00:00:00+09:00","liftPlannedAt":"2027-01-25T00:00:00+09:00","announcedAt":null,"prefecture":"東京都","roadClass":"national","winter":false,"lengthKm":0.04,"note":"2026/12/03 09:00～18:00","title":"国道16号 町田市相原町７２２番地先～町田市相原町７２０番地先間 通行止（水道工事）","time":"2026-11-16T00:00:00+09:00","sourceUrl":"https://www.road-info-prvs.mlit.go.jp/roadinfo/pc/pcTukokiseiList_83_1.html"}""";
+        const string roadClosureRssJson = """{"kind":"road-closure","key":"road-closure:NEXCO東日本:道央自動車道:長万部IC～豊浦IC","source":"mlit-road","sources":["mlit-road"],"receivedAt":"2026-12-02T08:30:00.000Z","updatedAt":"2026-12-02T08:30:00.000Z","provider":"nexco-east-rss","administrator":"NEXCO東日本","roadName":"道央自動車道","routeCode":"E5","direction":"両方向","section":"長万部IC～豊浦IC","sectionStart":"長万部IC","sectionEnd":"豊浦IC","category":"emergency-work","causeText":"緊急","status":"active","startedAt":null,"liftPlannedAt":null,"announcedAt":"2026-12-02T17:28:44+09:00","prefecture":null,"roadClass":"expressway","winter":false,"lengthKm":null,"note":null,"title":"【E5】道央自動車道 長万部IC⇔豊浦IC（両方向）緊急夜間通行止めのお知らせ","time":"2026-12-02T17:28:44+09:00","sourceUrl":"https://www.e-nexco.co.jp/cms_assets/emergency/2026/12/02/261202.pdf"}""";
+        string RoadClosureLiftedJson()
+        {
+            var node = JsonNode.Parse(roadClosureMlitJson)!;
+            node["status"] = "lifted";
+            return node.ToJsonString();
+        }
         var genericJsons = new Dictionary<string, string>
         {
             ["flood"] = floodJson, ["sediment"] = sedimentJson, ["tornado"] = tornadoJson,
@@ -1176,6 +1186,7 @@ try
             ["heat"] = heatJson, ["evacuation"] = EvacJson(3, 4, true),
             ["quake-advisory"] = quakeAdvisoryJson, ["weather-info"] = weatherInfoJson,
             ["power-outage"] = powerOutageJson, ["telecom-outage"] = telecomDocomoJson,
+            ["road-closure"] = roadClosureMlitJson,
         };
 
         // 検証: 14種別すべてが受理され、必須欠落は落ちる
@@ -1197,8 +1208,10 @@ try
             "generic parse power-outage missing municipalities rejected");
         Check(Data.ParseA2sEvent(JsonNode.Parse("""{"kind":"telecom-outage","key":"k","carrier":"docomo","carrierName":"NTTドコモ","status":"degraded"}""")) is null,
             "generic parse telecom-outage missing areas rejected");
-        Check(Data.A2sEventKinds.Count == 19 && Data.A2sEventKinds.Distinct().Count() == 19,
-            "generic kind canon has 19 kinds");
+        Check(Data.ParseA2sEvent(JsonNode.Parse("""{"kind":"road-closure","key":"k","provider":"mlit","administrator":"国土交通省"}""")) is null,
+            "generic parse road-closure missing fields rejected");
+        Check(Data.A2sEventKinds.Count == 20 && Data.A2sEventKinds.Distinct().Count() == 20,
+            "generic kind canon has 20 kinds");
 
         // 変換: タイトル・色・時刻ラベル・出典
         var floodG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(floodJson))!)!;
@@ -1354,10 +1367,48 @@ try
             && telRecoveredG.Lines.Exists(l => l.Contains("通信障害は復旧しました"))
             && telRecoveredG.Meta.Contains("復旧時刻: 2026-11-26T11:45:00+09:00"),
             "generic telecom-outage recovered title level and ended");
+        // 🛣️ 道路規制情報: MLIT 由来 (都道府県・期間・備考つき) と
+        // RSS 由来 (路線番号・方向・発表時刻) の両形、解除の扱い
+        var rcMlitG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(roadClosureMlitJson))!)!;
+        Check(rcMlitG.Title == "国道16号 町田市相原町７２２番地先～町田市相原町７２０番地先間 通行止（水道工事）"
+            && rcMlitG.ColorHex == "#ef6c00" && rcMlitG.Level == "warn",
+            "generic road-closure mlit title color level");
+        Check(rcMlitG.Meta.Contains("都道府県: 東京都") && rcMlitG.Meta.Contains("路線: 国道16号")
+            && rcMlitG.Meta.Contains("区間: 町田市相原町７２２番地先～町田市相原町７２０番地先間")
+            && rcMlitG.Meta.Contains("原因: 水道工事（計画工事）")
+            && rcMlitG.Meta.Contains("道路種別: 国道") && rcMlitG.Meta.Contains("管理者: 国土交通省")
+            && rcMlitG.Meta.Contains("規制延長: 0.04km"),
+            "generic road-closure mlit meta fields");
+        Check(rcMlitG.Lines.Exists(l => l == "規制期間: 2026-11-16T00:00:00+09:00 〜 2027-01-25T00:00:00+09:00")
+            && rcMlitG.Lines.Exists(l => l == "備考: 2026/12/03 09:00～18:00")
+            && rcMlitG.TimeText == "規制開始時刻: 2026-11-16T00:00:00+09:00"
+            && rcMlitG.SourceText.Contains("国土交通省 道路情報提供システム"),
+            "generic road-closure mlit period note started source");
+        var rcRssG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(roadClosureRssJson))!)!;
+        Check(rcRssG.Title == "【E5】道央自動車道 長万部IC⇔豊浦IC（両方向）緊急夜間通行止めのお知らせ"
+            && rcRssG.Meta.Contains("路線: 道央自動車道（E5）")
+            && rcRssG.Meta.Contains("方向: 両方向") && rcRssG.Meta.Contains("原因: 緊急（緊急工事）")
+            && !rcRssG.Meta.Contains("都道府県:")
+            && rcRssG.TimeText == "発表時刻: 2026-12-02T17:28:44+09:00"
+            && rcRssG.SourceText.Contains("NEXCO東日本 発表")
+            && !rcRssG.Lines.Exists(l => l.Contains("規制期間:")),
+            "generic road-closure rss route direction announced source");
+        Check(Data.RoadClosureCategoryLabel("accident") == "事故"
+            && Data.RoadClosureCategoryLabel("weather-disaster") == "気象・災害"
+            && Data.RoadClosureCategoryLabel("planned-work") == "計画工事"
+            && Data.RoadClosureCategoryLabel(null) == "その他"
+            && Data.RoadClosureClassLabel("expressway") == "高速道路"
+            && Data.RoadClosureClassLabel("prefectural") == "都道府県道"
+            && Data.RoadClosureClassLabel(null) == "",
+            "generic road-closure category and class labels");
+        var rcLiftedG = Data.A2sGenericEvent(Data.ParseA2sEvent(JsonNode.Parse(RoadClosureLiftedJson()))!)!;
+        Check(rcLiftedG.Title.EndsWith("（解除）") && rcLiftedG.Level == "ok"
+            && rcLiftedG.ColorHex == "#78909c",
+            "generic road-closure lifted marked");
         Check(Data.A2sGenericEvent(a2sQuakeEv!) is null && Data.A2sGenericSection(a2sQuakeEv!) is null,
             "generic converter ignores dedicated kinds");
 
-        // 無言で落とさない: 全19種別を流して保持・表示・通知まで通す
+        // 無言で落とさない: 全20種別を流して保持・表示・通知まで通す
         Data.ClearA2sState();
         var allJson = "{\"events\":[" + string.Join(",", new[]
         {
@@ -1367,37 +1418,38 @@ try
             floodJson, sedimentJson, tornadoJson, recordRainJson, linearRainJson,
             volcanoJson, riverJson, damJson, heatJson, EvacJson(3, 4, true),
             quakeAdvisoryJson, weatherInfoJson, powerOutageJson, telecomDocomoJson,
+            roadClosureMlitJson,
         }) + "]}";
         var allEvents = Data.ParseA2sEvents(JsonNode.Parse(allJson));
-        Check(allEvents.Count == 19
+        Check(allEvents.Count == 20
             && Data.A2sEventKinds.All(k => allEvents.Exists(e => e.Kind == k)),
-            "generic pipeline parses all 19 kinds");
+            "generic pipeline parses all 20 kinds");
         Check(allEvents.All(e => Data.NoteA2sEvent(e, replay: false) == Data.A2sAcceptResult.New),
-            "generic pipeline stores all 19 kinds");
-        Check(Data.A2sGenericSectionsSnapshot().Count == 14,
-            "generic pipeline renders all 14 generic kinds");
+            "generic pipeline stores all 20 kinds");
+        Check(Data.A2sGenericSectionsSnapshot().Count == 15,
+            "generic pipeline renders all 15 generic kinds");
         var genericCands = Data.A2sGenericCandidatesSnapshot();
-        Check(genericCands.Count == 14
+        Check(genericCands.Count == 15
             && genericCands.All(c => Data.ShouldNotify(c, 30, false)),
-            "generic pipeline notifies all 14 generic kinds");
+            "generic pipeline notifies all 15 generic kinds");
         Check(genericCands.All(c => c.Id.StartsWith($"generic:{c.Kind}:")),
             "generic candidate ids are kind-scoped");
-        // 解除は保持から外れる (土砂・避難・停電復旧・通信障害復旧)
+        // 解除は保持から外れる (土砂・避難・停電復旧・通信障害復旧・道路規制解除)
         var sedimentRel = JsonNode.Parse(sedimentJson)!;
         sedimentRel["released"] = true;
         sedimentRel["updatedAt"] = "2026-11-26T02:00:05.000Z";
         Check(Data.NoteA2sEvent(Data.ParseA2sEvent(sedimentRel)!, replay: false) == Data.A2sAcceptResult.Updated
-            && Data.A2sGenericSectionsSnapshot().Count == 13,
+            && Data.A2sGenericSectionsSnapshot().Count == 14,
             "generic sediment released removed from store");
         var evacLifted = JsonNode.Parse(EvacJson(3, 4, true, "lifted"))!;
         evacLifted["updatedAt"] = "2026-11-26T02:00:05.000Z";
         Check(Data.NoteA2sEvent(Data.ParseA2sEvent(evacLifted)!, replay: false) == Data.A2sAcceptResult.Updated
-            && Data.A2sGenericSectionsSnapshot().Count == 12,
+            && Data.A2sGenericSectionsSnapshot().Count == 13,
             "generic evacuation lifted removed from store");
         var poRecovered = JsonNode.Parse(PowerOutageRecoveredJson())!;
         poRecovered["updatedAt"] = "2026-11-26T02:00:05.000Z";
         Check(Data.NoteA2sEvent(Data.ParseA2sEvent(poRecovered)!, replay: false) == Data.A2sAcceptResult.Updated
-            && Data.A2sGenericSectionsSnapshot().Count == 11,
+            && Data.A2sGenericSectionsSnapshot().Count == 12,
             "generic power-outage recovered removed from store");
         var telRecovered = JsonNode.Parse(TelecomRecoveredJson())!;
         telRecovered["updatedAt"] = "2026-11-26T02:00:05.000Z";
@@ -1405,11 +1457,16 @@ try
         // 別キー) ため、先に楽天の保持分を入れてから復旧で外れることを見る
         Check(Data.NoteA2sEvent(Data.ParseA2sEvent(JsonNode.Parse(telecomRakutenJson))!, replay: false)
                 == Data.A2sAcceptResult.New
-            && Data.A2sGenericSectionsSnapshot().Count == 12,
+            && Data.A2sGenericSectionsSnapshot().Count == 13,
             "generic telecom-outage stored before recovery");
         Check(Data.NoteA2sEvent(Data.ParseA2sEvent(telRecovered)!, replay: false) == Data.A2sAcceptResult.Updated
-            && Data.A2sGenericSectionsSnapshot().Count == 11,
+            && Data.A2sGenericSectionsSnapshot().Count == 12,
             "generic telecom-outage recovered removed from store");
+        var rcLifted = JsonNode.Parse(RoadClosureLiftedJson())!;
+        rcLifted["updatedAt"] = "2026-11-26T02:00:05.000Z";
+        Check(Data.NoteA2sEvent(Data.ParseA2sEvent(rcLifted)!, replay: false) == Data.A2sAcceptResult.Updated
+            && Data.A2sGenericSectionsSnapshot().Count == 11,
+            "generic road-closure lifted removed from store");
         // 再生 (初期同期) 由来の汎用候補も抑制される
         Data.ClearA2sState();
         var floodEv = Data.ParseA2sEvent(JsonNode.Parse(floodJson))!;
@@ -1422,7 +1479,8 @@ try
         Check(A2sStreamClient.ParseFrameEvent(new A2sSseFrame("quake-advisory", quakeAdvisoryJson))?.Kind == "quake-advisory"
             && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("weather-info", weatherInfoJson))?.Kind == "weather-info"
             && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("power-outage", powerOutageJson))?.Kind == "power-outage"
-            && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("telecom-outage", telecomDocomoJson))?.Kind == "telecom-outage",
+            && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("telecom-outage", telecomDocomoJson))?.Kind == "telecom-outage"
+            && A2sStreamClient.ParseFrameEvent(new A2sSseFrame("road-closure", roadClosureMlitJson))?.Kind == "road-closure",
             "generic sse frames accepted for expanded kinds");
         Data.ClearA2sState();
 
